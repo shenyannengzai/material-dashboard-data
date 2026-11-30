@@ -7,9 +7,10 @@
       "name": "线上验证",
       "org": "测试",
       "note": "",
-      "active": true,
-      "approved_at": "2026-11-30 15:34"
+      "active": false,
+      "approved_at": "2026-11-30 15:34",
+      "revoked_at": "2026-11-30 15:34"
     }
   ],
-  "updated_at": "2026-11-30 15:34:11"
+  "updated_at": "2026-11-30 15:34:15"
 }
