@@ -1,12 +1,6 @@
 {
   "version": 1,
   "admin": "4e8e922fc824174471e0509119fea2b2ba7cb9fc0c222af760798f07ecca04b3",
-  "entries": [
-    {
-      "id": "AC-34PZPQ",
-      "active": true,
-      "approved_at": "2026-11-30 08:37:07"
-    }
-  ],
-  "updated_at": "2026-11-30 08:37:07"
+  "entries": [],
+  "updated_at": "2026-11-30 16:37:19"
 }
