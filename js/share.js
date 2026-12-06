@@ -12,7 +12,9 @@
   var STORAGE_KEY = "wb_dashboard_sharecode_v1";
   // 正式发布后的公网域名。本地预览 / 127.0.0.1 打开时，分享链接一律指向这里，
   // 避免把只有自己能访问的本地地址发给同事（对方打开就是「无法访问此网站」）。
-  var PUBLIC_ORIGIN = "https://material-dashboard-97048.app.workbuddy.host";
+  // 2026-12-07：原 workbuddy.host 域名因云服务额度耗尽已返回 403（credits_exhausted），
+  // 站点已迁至 GitHub Pages，此处同步改为 Pages 地址（项目站点含子路径，勿加尾部斜杠）。
+  var PUBLIC_ORIGIN = "https://shenyannengzai.github.io/material-dashboard-data";
 
   function isLocalOrigin(origin) {
     return /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])(:\d+)?$/i.test(origin || "") ||
