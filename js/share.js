@@ -154,16 +154,23 @@
     saveOpenNavIds();
   }
 
-  /** 当前页面可对外转发的完整链接（本地预览时强制换成公网域名） */
+  /** 当前页面可对外转发的完整链接。
+   *
+   *  2026-12-07 修正：原实现用 window.location.origin 作为域名，
+   *  导致「在旧域名上点分享 → 复制出旧域名地址 → 打开还是旧版」的死循环。
+   *  现在**无论当前在哪个域名打开**，分享链接一律指向 PUBLIC_ORIGIN（Pages），
+   *  保证转发出去的永远是同一个可用地址。
+   *
+   *  路径也只取文件名再拼接，避免项目站点子路径 /material-dashboard-data
+   *  与当前 pathname 重复叠加。 */
   function fullLink(page) {
-    var local = isLocalOrigin(window.location.origin);
-    var origin = local ? PUBLIC_ORIGIN : window.location.origin;
-    // 本地预览路径形如 /preview/p1/index.html，需去掉 /preview/pX 前缀
-    var path = window.location.pathname.replace(/^\/preview\/[^/]+\//, "/");
-    if (!path || path === "/") path = "/index.html";
-    var base = origin + path;
-    if (page) base = base.replace(/[^/]*$/, page);
-    return base + "?sharecode=" + encodeURIComponent(shareCode);
+    // 目标文件名优先级：显式传入 > 当前页面文件名 > index.html
+    var name = page;
+    if (!name) {
+      var m = String(window.location.pathname || "").match(/\/([^\/?#]+\.html)$/i);
+      name = m ? m[1] : "index.html";
+    }
+    return PUBLIC_ORIGIN + "/" + name + "?sharecode=" + encodeURIComponent(shareCode);
   }
 
   function toast(msg, isError) {
@@ -204,10 +211,11 @@
 
     // ② 异步剪贴板 API
     if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      var host = String(text || "").split("/")[2] || "";
       navigator.clipboard.writeText(text).then(function () {
-        toast("完整分享链接已复制，粘贴即可分享");
+        toast("已复制新地址（" + host + "），粘贴即可分享");
       }).catch(function () {
-        toast("复制失败，请手动复制地址栏链接", true);
+        toast("复制失败，请手动复制：" + text, true);
       });
       return "async";
     }
@@ -236,15 +244,17 @@
       btn.addEventListener("click", function () {
         var link = fullLink(btn.getAttribute("data-copy-share") || "");
         var result = copyInstant(link);
+        // 提示里带上域名，方便一眼确认复制的是新地址而非旧域名
+        var host = (link.split("/")[2] || "");
 
         if (result === true) {
-          toast("完整分享链接已复制，粘贴到飞书即可分享（含访问码）");
+          toast("已复制新地址（" + host + "），粘贴到飞书即可分享");
           flashButton(btn, true);
         } else if (result === "async") {
           // 异步路径的提示由 copyInstant 内部负责
           flashButton(btn, true);
         } else {
-          toast("复制失败，请手动复制地址栏链接（含 sharecode）", true);
+          toast("复制失败，请手动复制：" + link, true);
           flashButton(btn, false);
         }
       });
