@@ -367,9 +367,12 @@
     var cm = {}, pm = {};
     Object.keys(curDirs).forEach(function (k) { cm[k] = Number(curDirs[k].amount) || 0; });
     Object.keys(prevDirs).forEach(function (k) { pm[k] = Number(prevDirs[k].amount) || 0; });
+    // 周期视图：当前周期用日期范围描述，避免出现 "→ null"
+    var range = periodRange(currentDate, GRAIN);
+    var curLabel = (GRAIN === "day") ? currentDate : (range.start + " ~ " + range.end);
     return deltaReasonFromMaps(cm, curTotal, Object.keys(cm).length,
                                pm, prevTotal, Object.keys(pm).length,
-                               null, prevLabel, true);
+                               curLabel, prevLabel, true);
   }
 
   /** 归因核心：两份方向金额 map → 结构化结论 */
@@ -419,7 +422,8 @@
       : (r.rate > 0 ? "+" : (r.rate < 0 ? "−" : "")) + (Math.abs(r.rate) * 100).toFixed(1) + "%";
 
     if (absDiff < 1) {
-      return "与" + (r.exact ? "昨日" : "上一数据日") + "基本持平，方向结构没有明显变化。";
+      return "与" + ((GRAIN === "day") ? (r.exact ? "昨日" : "上一数据日")
+        : ("上一" + GRAIN_LABEL[GRAIN])) + "基本持平，方向结构没有明显变化。";
     }
 
     var up = r.diff > 0;
@@ -468,8 +472,10 @@
 
   /** 渲染「涨跌原因」整块：结论 + 拉涨/拉跌双榜 + 结构变化 */
   function renderDeltaReason(r) {
+    // 标题与对比标签随粒度切换
+    var periodName = (GRAIN === "day") ? "昨日" : ("上一" + GRAIN_LABEL[GRAIN]);
     var head = '<div class="card-head"><div>' +
-      '<h2>与昨日消耗涨跌原因</h2>' +
+      '<h2>与' + periodName + '消耗涨跌原因</h2>' +
       '<p>' + (r.ok
         ? '对比 ' + r.prevDate + ' → ' + r.curDate + ' · 按素材方向拆解消耗变动'
         : '缺少可比数据') + '</p>' +
@@ -487,7 +493,9 @@
     var sign = up ? "+" : (r.diff < 0 ? "−" : "");
     var rateText = r.rate == null ? "—"
       : (r.rate > 0 ? "+" : (r.rate < 0 ? "−" : "")) + (Math.abs(r.rate) * 100).toFixed(1) + "%";
-    var label = r.exact ? "昨日" : "上一数据日";
+    var label = r.exact
+      ? ((GRAIN === "day") ? "昨日" : ("上一" + GRAIN_LABEL[GRAIN]))
+      : "上一数据" + ((GRAIN === "day") ? "日" : GRAIN_LABEL[GRAIN]);
 
     var verdict =
       '<div class="dr-verdict">' +
@@ -528,16 +536,19 @@
       '</div>';
 
     // 结构变化：新增 / 停投，通常比微调更能解释波动
+    // 文案按粒度切换：单日「当日/前一日」，周期「本期/上期」
+    var thisWord = (GRAIN === "day") ? "当日" : "本期";
+    var prevWord = (GRAIN === "day") ? "前一日" : "上期";
     var structRows = [];
     r.newDirs.slice(0, 4).forEach(function (d) {
       structRows.push('<div class="source-row"><span class="source-label">新增投放</span><span>' +
-        window.Utils.escapeHtml(d.name) + ' · 当日 ' + window.Utils.money(d.cur) +
-        '（前一日无消耗）</span></div>');
+        window.Utils.escapeHtml(d.name) + ' · ' + thisWord + ' ' + window.Utils.money(d.cur) +
+        '（' + prevWord + '无消耗）</span></div>');
     });
     r.goneDirs.slice(0, 4).forEach(function (d) {
       structRows.push('<div class="source-row"><span class="source-label">停止投放</span><span>' +
-        window.Utils.escapeHtml(d.name) + ' · 前一日 ' + window.Utils.money(d.prev) +
-        '（当日无消耗）</span></div>');
+        window.Utils.escapeHtml(d.name) + ' · ' + prevWord + ' ' + window.Utils.money(d.prev) +
+        '（' + thisWord + '无消耗）</span></div>');
     });
     if (r.dirCount.cur !== r.dirCount.prev) {
       structRows.push('<div class="source-row"><span class="source-label">方向数量</span><span>' +
@@ -990,7 +1001,7 @@
       head1 += '<th class="mx-group" colspan="' + (c.members.length + 1) + '">' + window.Utils.escapeHtml(c.group) + '</th>';
     });
     head1 += '<th class="mx-group" rowspan="2">其他</th>' +
-      '<th class="mx-total" rowspan="2">当日合计</th></tr>';
+      '<th class="mx-total" rowspan="2">' + (isDay ? "当日合计" : "本期合计") + '</th></tr>';
 
     var head2 = '<tr>';
     cols.forEach(function (c) {
@@ -1067,7 +1078,7 @@
       '<div class="source-body" style="border-top:1px solid var(--border)">' +
         '<div class="source-row"><span class="source-label">口径说明</span><span>' +
           '单元格为「万」单位消耗，取自每日底表全量素材（非仅 TOP20）；' +
-          '「小计」= 该组组长 + 后期消耗之和，编导列单独展示、不计入小计与当日合计；' +
+          '「小计」= 该组组长 + 后期消耗之和，编导列单独展示、不计入小计与' + (isDay ? "当日" : "本期") + '合计；' +
           '「其他」为未命中任何组长/后期代号的消耗</span></div>' +
         '<div class="source-row"><span class="source-label">数据范围</span><span>' +
           (isDay
@@ -1277,7 +1288,7 @@
         c.members.forEach(function (m) { head.push(m.name + "(" + m.role + ")"); });
         head.push(c.group + "小计");
       });
-      head.push("其他", "当日合计");
+      head.push("其他", GRAIN === "day" ? "当日合计" : "本期合计");
 
       var lines = [head.join("\t")];
       matrixData.forEach(function (row) {
