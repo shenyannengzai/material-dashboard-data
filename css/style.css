@@ -78,6 +78,38 @@ svg { width: 18px; height: 18px; display: block; }
 .date-control { display: flex; align-items: center; gap: 10px; }
 .date-control-label { font-size: 13px; color: var(--text-soft); white-space: nowrap; }
 
+/* 日期维度切换（按日 / 按周 / 按月）—— 合并三面板后的唯一粒度入口 */
+.dp-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  gap: 2px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+}
+.dp-mode-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1;
+  padding: 7px 13px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+}
+.dp-mode-btn:hover { color: var(--text); background: var(--surface); }
+.dp-mode-btn.dp-mode-active {
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.14);
+}
+.dp-mode-btn.dp-mode-active:hover { background: var(--primary); color: #fff; }
+.dp-mode-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
 select.input, .input {
   height: 36px;
   padding: 0 12px;

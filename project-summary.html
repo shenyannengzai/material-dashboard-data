@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>汽水创意数据看板 · 每日数据概览</title>
-  <link rel="stylesheet" href="css/style.css?v=37">
+  <title>汽水创意数据看板 · 数据概览</title>
+  <link rel="stylesheet" href="css/style.css?v=38">
   <script src="js/access-gate.js?v=7"></script>
 </head>
 <body>
@@ -51,9 +51,7 @@
           </button>
         </div>
           <nav id="nav-creative" class="side-nav side-subnav" aria-label="创意数据功能">
-            <a class="side-link side-link-active" href="index.html">每日数据概览</a>
-            <a class="side-link" href="group-data.html">每周数据汇总</a>
-            <a class="side-link" href="month-summary.html">每月数据汇总</a>
+            <a class="side-link side-link-active" href="index.html">数据概览</a>
             <a class="side-link" href="layer-data.html">创意分层数据</a>
             <a class="side-link" href="top500-share.html">大盘top份额占比</a>
           </nav>
@@ -121,8 +119,14 @@
             <span id="lastUpdated">—</span>
           </div>
           <div class="context-right">
+            <!-- 日期维度：日 / 周 / 月。切换后同一日期控件按不同粒度取数 -->
+            <div class="dp-mode-switch" id="dpModeSwitch" role="group" aria-label="日期维度">
+              <button class="dp-mode-btn dp-mode-active" type="button" data-dp-gran="day" aria-pressed="true">按日</button>
+              <button class="dp-mode-btn" type="button" data-dp-gran="week" aria-pressed="false">按周</button>
+              <button class="dp-mode-btn" type="button" data-dp-gran="month" aria-pressed="false">按月</button>
+            </div>
             <label class="date-control">
-              <span class="date-control-label">查看日期</span>
+              <span class="date-control-label" id="dpDateLabel">查看日期</span>
               <input id="overviewDateSelect" class="input" type="date" aria-label="选择查看日期" title="点击打开日历选择数据日期">
             </label>
             <span id="syncBadge" class="sync-badge sync-cloud" title="数据实时同步云端，分享链接即可查看">
@@ -165,6 +169,8 @@
           <section class="module-slot">
             <div class="kpi-grid kpi-three" id="overviewKpi"></div>
           </section>
+
+          <section class="module-slot" id="periodExtraSlot" hidden></section>
 
           <!-- 与昨日消耗涨跌原因 -->
           <section class="module-slot" id="deltaReasonSlot"></section>
@@ -243,7 +249,7 @@
 
     <footer class="footer">
       <span>数据实时同步云端 · 分享链接即可查看最新数据</span>
-      <span id="moduleList">每日数据概览</span>
+      <span id="moduleList">数据概览</span>
     </footer>
   </div>
 
@@ -262,6 +268,6 @@
   <script src="js/share.js?v=15"></script>
   <script src="js/auto-publish.js?v=3"></script>
   <script src="js/date-picker.js?v=8"></script>
-  <script src="js/overview.js?v=19"></script>
+  <script src="js/overview.js?v=23"></script>
 </body>
 </html>

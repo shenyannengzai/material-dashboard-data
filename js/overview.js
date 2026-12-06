@@ -74,6 +74,190 @@
     return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
   }
 
+  /* ==================== 日期粒度：日 / 周 / 月 ====================
+   *
+   * 三个面板（每日/每周/每月）共用同一份底表，因此这里统一成「先确定周期内的
+   * 数据日期集合，再把该集合逐日聚合成一个虚拟日」。渲染层完全不区分粒度，
+   * 只认 aggregatePeriod() 返回的虚拟记录，避免维护三套渲染代码。
+   *
+   * 粒度语义：
+   *   day   → 单个日期，聚合退化成该日原值
+   *   week  → 自然周（周一至周日），与既有「每周数据汇总」口径一致
+   *   month → 自然月（1 日至月末），与「每月数据汇总」口径一致
+   */
+  var GRAIN = "day";                 // 当前粒度：day | week | month
+  var GRAIN_LABEL = { day: "日", week: "周", month: "月" };
+
+  /** 周期起点 key：周=所在周一，月=1 日，日=自身 */
+  function periodStartKey(dateStr, grain) {
+    var g = grain || GRAIN;
+    var s = String(dateStr || "");
+    if (g === "day") return s;
+    if (g === "month") return s.slice(0, 7) + "-01";
+    // week：回退到周一
+    var d = parseYmd(s);
+    if (!d) return "";
+    var dow = (d.getDay() + 6) % 7;   // 周一=0
+    return shiftDate(s, -dow);
+  }
+
+  function parseYmd(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ""));
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+  }
+
+  /** 周期起止日期（含端点） */
+  function periodRange(dateStr, grain) {
+    var g = grain || GRAIN;
+    var key = periodStartKey(dateStr, g);
+    if (!key) return null;
+    if (g === "day") return { key: key, start: key, end: key };
+    if (g === "week") return { key: key, start: key, end: shiftDate(key, 6) };
+    var d = parseYmd(key);
+    var endD = new Date(d.getFullYear(), d.getMonth() + 1, 0); // 当月最后一天
+    var p = function (n) { return String(n).padStart(2, "0"); };
+    return {
+      key: key,
+      start: key,
+      end: endD.getFullYear() + "-" + p(endD.getMonth() + 1) + "-" + p(endD.getDate())
+    };
+  }
+
+  /** 周期内落在底表上的数据日期（按升序） */
+  function datesInPeriod(dateStr, grain) {
+    var r = periodRange(dateStr, grain);
+    if (!r) return [];
+    var all = window.Store ? window.Store.getDates() : [];
+    return all.filter(function (d) { return d >= r.start && d <= r.end; }).slice().sort();
+  }
+
+  /** 把多个日期的数值型聚合对象相加：{k:{amount,count}} → 合并 */
+  function mergeAmountMap(target, src) {
+    if (!src) return target;
+    Object.keys(src).forEach(function (k) {
+      var v = src[k];
+      if (!v || typeof v !== "object") return;
+      if (!target[k]) target[k] = { amount: 0, count: 0 };
+      target[k].amount += Number(v.amount) || 0;
+      target[k].count += Number(v.count) || 0;
+    });
+    return target;
+  }
+
+  /**
+   * 把一个日期集合聚合成「虚拟单日」记录，结构与 Store.getData(date) 对齐：
+   *   { dayTotal, dayRecords, top20Total, rows, groupAgg:{total,byCode,other}, updatedAt, source }
+   * rows 为各日 TOP20 明细拼接（周期视图下明细表按素材聚合去重，见 renderDirections）。
+   * 无任何数据日期时返回 null。
+   */
+  function aggregatePeriod(dateStr, grain) {
+    var days = datesInPeriod(dateStr, grain);
+    if (!days.length) return null;
+    if ((grain || GRAIN) === "day") {
+      var one = window.Store.getData(days[0]);
+      return one ? { record: one, days: days } : null;
+    }
+
+    var total = 0, records = 0, top20 = 0;
+    var rows = [];
+    var byCode = {}, other = { amount: 0, count: 0 };
+    var lastUpdated = "", sources = [];
+
+    days.forEach(function (d) {
+      var rec = window.Store.getData(d);
+      if (!rec) return;
+      var dt = Number(rec.dayTotal);
+      if (!isNaN(dt)) total += dt;
+      var dr = Number(rec.dayRecords);
+      if (!isNaN(dr)) records += dr;
+      var t20 = Number(rec.top20Total);
+      if (!isNaN(t20)) top20 += t20;
+
+      (rec.rows || []).forEach(function (r) { rows.push(r); });
+
+      var ga = rec.groupAgg;
+      if (ga) {
+        if (ga.byCode) mergeAmountMap(byCode, ga.byCode);
+        if (ga.other) {
+          other.amount += Number(ga.other.amount) || 0;
+          other.count += Number(ga.other.count) || 0;
+        }
+      }
+      if (rec.updatedAt && rec.updatedAt > lastUpdated) lastUpdated = rec.updatedAt;
+      if (rec.source && sources.indexOf(rec.source) === -1) sources.push(rec.source);
+    });
+
+    return {
+      days: days,
+      record: {
+        dayTotal: total,
+        dayRecords: records,
+        top20Total: top20,
+        rows: rows,
+        groupAgg: { total: total, byCode: byCode, other: other, records: rows.length },
+        updatedAt: lastUpdated || "—",
+        source: sources.length ? sources.join(" / ") : "—"
+      }
+    };
+  }
+
+  /** 从（可能是聚合出来的）记录取 dayTotal */
+  function dayTotalOfRaw(record) {
+    if (!record || record.dayTotal == null) return null;
+    var v = Number(record.dayTotal);
+    return isNaN(v) ? null : v;
+  }
+
+  /** 上一周期的聚合：日回退1天、周回退7天、月回退1个月；无数据返回 null */
+  function aggregatePrevPeriod(dateStr, grain) {
+    var g = grain || GRAIN;
+    var key = periodStartKey(dateStr, g);
+    if (!key) return null;
+    var prevAnchor;
+    if (g === "day") prevAnchor = shiftDate(key, -1);
+    else if (g === "week") prevAnchor = shiftDate(key, -7);
+    else {
+      var d = parseYmd(key);
+      if (!d) return null;
+      d.setMonth(d.getMonth() - 1);
+      var p = function (n) { return String(n).padStart(2, "0"); };
+      prevAnchor = d.getFullYear() + "-" + p(d.getMonth() + 1) + "-01";
+    }
+    var agg = aggregatePeriod(prevAnchor, g);
+    if (!agg) return null;
+    var r = periodRange(prevAnchor, g);
+    agg.label = (g === "day") ? prevAnchor : (r.start + "~" + r.end);
+    return agg;
+  }
+
+  /** 周期级涨跌归因：把两个周期的 directionAgg 各自合并后比对 */
+  function deltaReasonPeriod(curAgg, prevAgg) {
+    var curDirs = sumDirectionAgg(curAgg.days);
+    var prevDirs = sumDirectionAgg(prevAgg.days);
+    if (!curDirs || !prevDirs) {
+      return { ok: false, why: "缺少完整底表方向聚合，无法归因（请在「每日 TOP20」重新导入该周期底表）", curDate: curAgg.days[0] };
+    }
+    var curTotal = dayTotalOfRaw(curAgg.record);
+    var prevTotal = dayTotalOfRaw(prevAgg.record);
+    return deltaReasonFromStats(curDirs, prevDirs, curTotal, prevTotal, prevAgg.label);
+  }
+
+  /** 合并一组日期的方向聚合；任一日缺失则返回 null（不退化以免误导） */
+  function sumDirectionAgg(days) {
+    if (!window.DirectionAgg) return null;
+    var out = {};
+    for (var i = 0; i < days.length; i++) {
+      var one = window.DirectionAgg.get(days[i]);
+      if (!one || !one.dirs) return null;
+      Object.keys(one.dirs).forEach(function (k) {
+        if (!out[k]) out[k] = { amount: 0, count: 0 };
+        out[k].amount += Number(one.dirs[k].amount) || 0;
+        out[k].count += Number(one.dirs[k].count) || 0;
+      });
+    }
+    return Object.keys(out).length ? out : null;
+  }
+
   /** 日历上前一天；无数据时回退到上一个有数据的日期 */
   function previousDate(dates, target) {
     var byCalendar = shiftDate(target, -1);
@@ -108,9 +292,13 @@
   }
 
   function deltaHtml(cur, prev, prevDate, exact) {
+    // 周期视图下文案随粒度切换（前一日 / 上一周 / 上一月）
+    var prevLabel = (GRAIN === "day")
+      ? (exact ? "前一日" : "上一数据日")
+      : ("上一" + GRAIN_LABEL[GRAIN]);
     if (cur == null || prev == null) {
       return '<div class="kpi-value">—</div>' +
-        '<div class="kpi-sub">前一日消耗数据缺失，无法计算环比</div>';
+        '<div class="kpi-sub">' + prevLabel + '消耗数据缺失，无法计算环比</div>';
     }
     var diff = cur - prev;
     var rate = prev !== 0 ? diff / prev : null;
@@ -118,7 +306,7 @@
     var sign = diff > 0 ? "+" : (diff < 0 ? "−" : "");
     var arrow = diff > 0 ? "↑" : (diff < 0 ? "↓" : "→");
     var rateText = rate == null ? "—" : (rate > 0 ? "+" : (rate < 0 ? "−" : "")) + (Math.abs(rate) * 100).toFixed(1) + "%";
-    var label = exact ? "前一日" : "上一数据日";
+    var label = prevLabel;
     return '<div class="kpi-value ' + cls + '">' + sign + wan(Math.abs(diff)) + '</div>' +
       '<div class="ov-value-sub ' + cls + '">' + arrow + ' ' + rateText + '</div>' +
       '<div class="kpi-sub">' + label + '（' + prevDate + '）' + window.Utils.compact(prev) + '</div>';
@@ -169,14 +357,32 @@
         curDate: curDate, prevDate: prevDate, exact: exact
       };
     }
+    return deltaReasonFromMaps(cur.map, cur.total, cur.count,
+                               prev.map, prev.total, prev.count,
+                               curDate, prevDate, exact);
+  }
 
+  /** 周期版：直接喂合并后的方向 map（amount 形式） */
+  function deltaReasonFromStats(curDirs, prevDirs, curTotal, prevTotal, prevLabel) {
+    var cm = {}, pm = {};
+    Object.keys(curDirs).forEach(function (k) { cm[k] = Number(curDirs[k].amount) || 0; });
+    Object.keys(prevDirs).forEach(function (k) { pm[k] = Number(prevDirs[k].amount) || 0; });
+    return deltaReasonFromMaps(cm, curTotal, Object.keys(cm).length,
+                               pm, prevTotal, Object.keys(pm).length,
+                               null, prevLabel, true);
+  }
+
+  /** 归因核心：两份方向金额 map → 结构化结论 */
+  function deltaReasonFromMaps(curMap, curTotal, curCount,
+                               prevMap, prevTotal, prevCount,
+                               curDate, prevDate, exact) {
     var names = {};
-    Object.keys(cur.map).forEach(function (k) { names[k] = true; });
-    Object.keys(prev.map).forEach(function (k) { names[k] = true; });
+    Object.keys(curMap).forEach(function (k) { names[k] = true; });
+    Object.keys(prevMap).forEach(function (k) { names[k] = true; });
 
     var rows = Object.keys(names).map(function (n) {
-      var c = cur.map[n] || 0;
-      var p = prev.map[n] || 0;
+      var c = curMap[n] || 0;
+      var p = prevMap[n] || 0;
       return { name: n, cur: c, prev: p, diff: c - p };
     });
 
@@ -191,14 +397,14 @@
     var goneDirs = rows.filter(function (r) { return r.cur === 0 && r.prev > 0; })
       .sort(function (a, b) { return a.prev - b.prev; });
 
-    var diff = cur.total - prev.total;
+    var diff = curTotal - prevTotal;
     return {
       ok: true,
       curDate: curDate, prevDate: prevDate, exact: exact,
-      cur: cur.total, prev: prev.total,
+      cur: curTotal, prev: prevTotal,
       diff: diff,
-      rate: prev.total ? diff / prev.total : null,
-      dirCount: { cur: cur.count, prev: prev.count },
+      rate: prevTotal ? diff / prevTotal : null,
+      dirCount: { cur: curCount, prev: prevCount },
       ups: ups, downs: downs,
       newDirs: newDirs, goneDirs: goneDirs,
       rows: rows
@@ -418,27 +624,44 @@
       '</div>';
   }
 
-  /** 渲染分方向数据：金币拆分 + 方向消耗条 + 明细表 */
-  function renderDirections() {
+  /** 渲染分方向数据：金币拆分 + 方向消耗条 + 明细表
+   *  agg 为 aggregatePeriod() 的返回；周期视图下方向聚合同样取该周期全部数据日之和 */
+  function renderDirections(aggPeriod) {
     var body = document.getElementById("directionBody");
     var title = document.getElementById("dirTitle");
     var subtitle = document.getElementById("dirSubtitle");
     if (!body) return;
 
-    var record = currentDate && window.Store ? window.Store.getData(currentDate) : null;
-    var rows = record && record.rows ? record.rows : [];
-    // 优先用全量底表按方向聚合（合计=当日总消耗），无聚合时回退 TOP20 口径
-    var agg = window.DirectionAgg && window.DirectionAgg.has(currentDate)
-      ? window.DirectionAgg.get(currentDate) : null;
-    var fullScope = !!agg;
-    var stats = fullScope && window.RuleEngine && window.RuleEngine.statsFromAgg
-      ? window.RuleEngine.statsFromAgg(agg) : directionStats(rows);
+    var ap = aggPeriod || aggregatePeriod(currentDate, GRAIN);
+    if (!ap) return;
+    var record = ap.record;
+    var rows = record.rows || [];
+
+    // 周期视图：合并该周期内所有数据日的方向聚合；单日视图：直接用当日聚合
+    var mergedDirs = sumDirectionAgg(ap.days);
+    var fullScope = !!mergedDirs;
+    var stats;
+    if (fullScope) {
+      var pseudoAgg = { dirs: mergedDirs, total: record.dayTotal, count: rows.length };
+      stats = (window.RuleEngine && window.RuleEngine.statsFromAgg)
+        ? window.RuleEngine.statsFromAgg(pseudoAgg) : directionStats(rows);
+    } else {
+      stats = directionStats(rows);
+    }
     var total = stats.reduce(function (a, x) { return a + x.amount; }, 0);
     var split = goldSplit(stats);
-    if (title) title.textContent = "分方向数据 · " + (currentDate || "—");
+
+    // 标题：周期视图显示日期范围
+    var range = periodRange(currentDate, GRAIN);
+    var scopeText = (GRAIN === "day")
+      ? (currentDate || "—")
+      : (range.start + " ~ " + range.end + "（" + ap.days.length + " 天）");
+    if (title) title.textContent = "分方向数据 · " + scopeText;
+
+    var scopeName = (GRAIN === "day") ? "当日" : ("本" + GRAIN_LABEL[GRAIN]);
     if (subtitle) subtitle.textContent = (fullScope
-      ? "按当日底表全部素材方向拆分消耗 · 共 " + stats.length + " 个方向 · 合计 " + window.Utils.compact(total)
-      : "按当日 TOP20 名单的素材方向拆分消耗 · 共 " + stats.length + " 个方向 · 合计 " + window.Utils.compact(total));
+      ? "按" + scopeName + "底表全部素材方向拆分消耗 · 共 " + stats.length + " 个方向 · 合计 " + window.Utils.compact(total)
+      : "按" + scopeName + " TOP20 名单的素材方向拆分消耗 · 共 " + stats.length + " 个方向 · 合计 " + window.Utils.compact(total));
 
     if (!stats.length) {
       body.innerHTML = '<div class="empty-state"><strong>暂无方向数据</strong>该日期暂无名单数据，请先在「每日 TOP20 追踪」导入数据</div>';
@@ -540,7 +763,7 @@
       '<div class="source-body" style="border-top:1px solid var(--border)">' +
         '<div class="source-row"><span class="source-label">金币消耗</span><span>' + window.Utils.money(split.gold.amount) + ' · ' + window.Utils.pct(total ? split.gold.amount / total : 0) + ' · ' + split.gold.count + ' 条素材</span></div>' +
         '<div class="source-row"><span class="source-label">非金币消耗</span><span>' + window.Utils.money(split.nongold.amount) + ' · ' + window.Utils.pct(total ? split.nongold.amount / total : 0) + ' · ' + split.nongold.count + ' 条素材</span></div>' +
-        '<div class="source-row"><span class="source-label">' + (fullScope ? '全日合计' : 'TOP20 合计') + '</span><span>' + window.Utils.money(total) + ' · ' + (fullScope ? (agg.count || 0) : rows.length) + ' 条素材' + (fullScope ? '（底表全量，非仅 TOP20）' : '') + '</span></div>' +
+        '<div class="source-row"><span class="source-label">' + (fullScope ? '全日合计' : 'TOP20 合计') + '</span><span>' + window.Utils.money(total) + ' · ' + (fullScope ? (record.dayRecords || rows.length) : rows.length) + ' 条素材' + (fullScope ? '（底表全量，非仅 TOP20）' : '') + '</span></div>' +
       '</div>';
   }
 
@@ -709,26 +932,48 @@
     }, 0);
   }
 
-  function renderGroups() {
+  /** 从（可能是聚合出来的）记录取 groupAgg */
+  function record_groupAgg(record) {
+    return record && record.groupAgg ? record.groupAgg : null;
+  }
+
+  function renderGroups(aggPeriod) {
     var body = document.getElementById("groupBody");
     var title = document.getElementById("grpTitle");
     var subtitle = document.getElementById("grpSubtitle");
     if (!body) return;
 
+    var ap = aggPeriod || aggregatePeriod(currentDate, GRAIN);
+    if (!ap) { body.innerHTML = '<div class="empty-state"><strong>暂无分组数据</strong></div>'; return; }
+
     var cols = matrixColumns();
-    var dates = window.Store ? window.Store.getDates().slice() : [];
-    // 日期升序：新数据在下，符合「往下走时间」的阅读习惯
-    dates.sort();
+    var range = periodRange(currentDate, GRAIN);
+    var isDay = GRAIN === "day";
 
-    var rowsData = dates.map(function (d) {
-      var rec = window.Store.getData(d);
-      return { date: d, agg: rec && rec.groupAgg ? rec.groupAgg : null };
-    }).filter(function (r) { return r.agg; });
+    var rowsData;
+    if (isDay) {
+      // 单日视图：保持「成员 × 日期」全量矩阵，一眼看历史走势
+      var dates = window.Store ? window.Store.getDates().slice() : [];
+      dates.sort();
+      rowsData = dates.map(function (d) {
+        var rec = window.Store.getData(d);
+        return { date: d, agg: rec && rec.groupAgg ? rec.groupAgg : null };
+      }).filter(function (r) { return r.agg; });
+    } else {
+      // 周/月视图：只展示当前周期聚合后的一行汇总
+      rowsData = [{ date: range.start + " ~ " + range.end, agg: record_groupAgg(ap.record) }]
+        .filter(function (r) { return r.agg; });
+    }
 
-    if (title) title.textContent = "分组数据 · 成员 × 日期";
+    if (title) {
+      title.textContent = "分组数据 · " + (isDay ? "成员 × 日期" : (GRAIN_LABEL[GRAIN] + "汇总"));
+    }
     if (subtitle) {
-      subtitle.textContent = "行为日期、列为成员，展示每人每日消耗与小组小计" +
-        " · 小组小计 = 组长 + 后期（编导不计入）· 共 " + rowsData.length + " 天";
+      subtitle.textContent = isDay
+        ? ("行为日期、列为成员，展示每人每日消耗与小组小计" +
+           " · 小组小计 = 组长 + 后期（编导不计入）· 共 " + rowsData.length + " 天")
+        : ("本" + GRAIN_LABEL[GRAIN] + "合计 " + range.start + " ~ " + range.end +
+           "（" + ap.days.length + " 天）· 小组小计 = 组长 + 后期（编导不计入）");
     }
 
     if (!rowsData.length) {
@@ -814,7 +1059,10 @@
       '<div class="table-wrap mx-wrap"><table class="data-table mx-table">' +
         '<thead>' + head1 + head2 + '</thead>' +
         '<tbody>' + bodyRows + '</tbody>' +
-        '<tfoot><tr><td class="mx-date mx-footer-head">合计</td>' + sumTds + '</tr></tfoot>' +
+        // 周期视图只有一行汇总，合计行与数据行完全重复，去掉避免误导
+        (isDay
+          ? '<tfoot><tr><td class="mx-date mx-footer-head">合计</td>' + sumTds + '</tr></tfoot>'
+          : '') +
       '</table></div>' +
       '<div class="source-body" style="border-top:1px solid var(--border)">' +
         '<div class="source-row"><span class="source-label">口径说明</span><span>' +
@@ -822,8 +1070,11 @@
           '「小计」= 该组组长 + 后期消耗之和，编导列单独展示、不计入小计与当日合计；' +
           '「其他」为未命中任何组长/后期代号的消耗</span></div>' +
         '<div class="source-row"><span class="source-label">数据范围</span><span>' +
-          rowsData.length + ' 天 · 共 ' + wan(grand) + ' · 最后一天 ' +
-          rowsData[rowsData.length - 1].date + '</span></div>' +
+          (isDay
+            ? (rowsData.length + ' 天 · 共 ' + wan(grand) + ' · 最后一天 ' + rowsData[rowsData.length - 1].date)
+            : ('本' + GRAIN_LABEL[GRAIN] + ' ' + range.start + ' ~ ' + range.end +
+               ' · 含 ' + ap.days.length + ' 个有数据日 · 共 ' + wan(grand))) +
+          '</span></div>' +
       '</div>';
   }
 
@@ -852,58 +1103,148 @@
     dateSelect.max = dates[0];
     dateSelect.value = currentDate;
 
-    var record = window.Store.getData(currentDate);
-    var cur = dayTotalOf(currentDate);
-    var prevInfo = previousDate(dates, currentDate);
-    var prev = prevInfo ? dayTotalOf(prevInfo.date) : null;
+    // 当前粒度下的聚合结果（day 粒度即原单日记录）
+    var agg = aggregatePeriod(currentDate, GRAIN);
+    if (!agg) { renderEmpty(); return; }
+    var record = agg.record;
+    var cur = dayTotalOfRaw(record);
+
+    // 上一周期（按粒度自动回退：日-1天 / 周-1周 / 月-1月）
+    var prevAgg = aggregatePrevPeriod(currentDate, GRAIN);
+    var prev = prevAgg ? dayTotalOfRaw(prevAgg.record) : null;
+
     var isLatest = currentDate === dates[0];
+    var range = periodRange(currentDate, GRAIN);
     var monthly = monthlyAverage(currentDate);
 
-    var spendBody =
-      '<div class="kpi-value">' + (cur == null ? "—" : window.Utils.compact(cur)) + '</div>' +
-      '<div class="kpi-sub">' + (cur == null ? "该日期暂无消耗数据" : window.Utils.money(cur)) +
-        '<span class="ov-asof">' + (isLatest ? "最新已刷新" : "历史日期") + '</span></div>';
+    // 周期视图下展示周期合计 + 日均；单日视图保持原样
+    var spendLabel, spendBody;
+    if (GRAIN === "day") {
+      spendLabel = "汽水音乐消耗（t-2）";
+      spendBody =
+        '<div class="kpi-value">' + (cur == null ? "—" : window.Utils.compact(cur)) + '</div>' +
+        '<div class="kpi-sub">' + (cur == null ? "该日期暂无消耗数据" : window.Utils.money(cur)) +
+          '<span class="ov-asof">' + (isLatest ? "最新已刷新" : "历史日期") + '</span></div>';
+    } else {
+      var unitName = GRAIN_LABEL[GRAIN];
+      spendLabel = unitName + "消耗合计";
+      var nd = agg.days.length;
+      spendBody =
+        '<div class="kpi-value">' + (cur == null ? "—" : window.Utils.compact(cur)) + '</div>' +
+        '<div class="kpi-sub">' + (cur == null ? "该" + unitName + "暂无数据" : window.Utils.money(cur)) +
+          '<span class="ov-asof">' + nd + ' 天有数据</span></div>';
+    }
 
     var monthBody = monthly
       ? '<div class="kpi-value">' + window.Utils.compact(monthly.avg) + '</div>' +
         '<div class="kpi-sub">当月已刷新 ' + monthly.days + ' 天 · 合计 ' + window.Utils.compact(monthly.total) + '</div>'
       : '<div class="kpi-value">—</div><div class="kpi-sub">当月暂无已刷新数据</div>';
 
+    // 环比卡：周期视图下与上一周期对比
+    var deltaLabel = GRAIN === "day" ? "较前一天" : "较上一" + GRAIN_LABEL[GRAIN];
+    var deltaBody = prevAgg
+      ? deltaHtml(cur, prev, prevAgg.label, true)
+      : '<div class="kpi-value">—</div><div class="kpi-sub">没有更早的周期可比对</div>';
+
     kpiEl.innerHTML =
-      kpiCard({ label: "汽水音乐消耗（t-2）", color: "#2563eb", body: spendBody }) +
-      kpiCard({ label: "较前一天", color: "#0d9488", body: deltaHtml(cur, prev, prevInfo && prevInfo.date, prevInfo && prevInfo.exact) }) +
+      kpiCard({ label: spendLabel, color: "#2563eb", body: spendBody }) +
+      kpiCard({ label: deltaLabel, color: "#0d9488", body: deltaBody }) +
       kpiCard({ label: "当月日耗", color: "#0891b2", body: monthBody });
 
     // 涨跌原因：按方向维度归因，缺任一日全量底表时给出明确提示而不是静默留白
     if (deltaSlot) {
       deltaSlot.innerHTML = renderDeltaReason(
-        prevInfo
-          ? deltaReason(currentDate, prevInfo.date, prevInfo.exact)
-          : { ok: false, why: "该日期没有更早的数据日可比对", curDate: currentDate }
+        prevAgg
+          ? deltaReasonPeriod(agg, prevAgg)
+          : { ok: false, why: "该周期没有更早的数据可比对", curDate: currentDate }
       );
     }
 
     lastUpdated.textContent = "数据更新：" + (record.updatedAt || "—") + " · " + (record.source || "—");
     // 示例窗口共 180 个自然日（含起止两天）
-    ruleExample.textContent = "以 " + currentDate + " 为例：统计 " + shiftDate(currentDate, -179) +
-      " 至 " + currentDate + " 上传的素材在该日的消耗。";
+    var anchor = (GRAIN === "day") ? currentDate : range.end;
+    ruleExample.textContent = "以 " + anchor + " 为例：统计 " + shiftDate(anchor, -179) +
+      " 至 " + anchor + " 上传的素材在该日的消耗。";
 
-    renderDirections();
-    renderGroups();
+    renderDirections(agg);
+    renderGroups(agg);
   }
 
   dateSelect.addEventListener("change", function () {
     var selected = this.value;
     if (!selected) { this.value = currentDate || ""; return; }
-    if (window.Store && window.Store.getDates().indexOf(selected) === -1) {
-      showToast("该日期暂无数据，请选择已有数据的日期", true);
-      this.value = currentDate || "";
-      return;
+
+    var allDates = window.Store ? window.Store.getDates() : [];
+    if (GRAIN === "day") {
+      // 单日模式：必须落在有数据的日期上
+      if (allDates.indexOf(selected) === -1) {
+        showToast("该日期暂无数据，请选择已有数据的日期", true);
+        this.value = currentDate || "";
+        return;
+      }
+    } else {
+      // 周/月模式：允许选任意日期来定位周期，但该周期内必须至少有一天数据
+      if (!datesInPeriod(selected, GRAIN).length) {
+        showToast("该" + GRAIN_LABEL[GRAIN] + "内暂无数据，请换一个日期", true);
+        this.value = currentDate || "";
+        return;
+      }
     }
+
     userPickedDate = true;
     currentDate = selected;
+    notePick(selected);   // 连击检测：周/月下重复点同一天 → 退回单日
     render();
   });
+
+  /* ---------------- 日期维度切换：按日 / 按周 / 按月 ----------------
+   *
+   * 交互约定（与需求一致）：
+   *   · 选中任一维度后，日期控件只用来定位「落在哪个周期」，取周期内全部数据日
+   *   · 在「按周 / 按月」下，若用户连续点选两次同一天（同一周期内的同一日期），
+   *     视为想只看这一天 → 自动切回「按日」
+   */
+  var lastPickDate = null;     // 上一次点选的日期
+  var lastPickAt = 0;          // 上次点选时间
+  var DOUBLE_MS = 1500;        // 连击判定窗口
+
+  function setGrain(g, opts) {
+    var next = (g === "week" || g === "month") ? g : "day";
+    if (next === GRAIN) return;
+    GRAIN = next;
+    // 同步按钮态
+    Array.prototype.forEach.call(document.querySelectorAll("[data-dp-gran]"), function (b) {
+      var on = b.getAttribute("data-dp-gran") === GRAIN;
+      b.classList.toggle("dp-mode-active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    // 同步标签文案
+    var lab = document.getElementById("dpDateLabel");
+    if (lab) lab.textContent = GRAIN === "day" ? "查看日期" : (GRAIN === "week" ? "选择所在周" : "选择所在月");
+    if (!(opts && opts.silent)) render();
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll("[data-dp-gran]"), function (btn) {
+    btn.addEventListener("click", function () {
+      setGrain(this.getAttribute("data-dp-gran"));
+      lastPickDate = null;               // 切维度后重置连击状态
+      var r = periodRange(currentDate, GRAIN);
+      if (r && GRAIN !== "day") showToast("按" + GRAIN_LABEL[GRAIN] + "查看：" + r.start + " ~ " + r.end);
+    });
+  });
+
+  /* 连击检测：在周/月视图下重复点同一天 → 退回单日 */
+  function notePick(dateStr) {
+    var now = Date.now();
+    if (GRAIN !== "day" && lastPickDate === dateStr && (now - lastPickAt) < DOUBLE_MS) {
+      lastPickDate = null; lastPickAt = 0;
+      setGrain("day");
+      showToast("已切换到单日：" + dateStr);
+      return;
+    }
+    lastPickDate = dateStr;
+    lastPickAt = now;
+  }
 
   /* 页面内导航：每日概览 / 分方向数据 */
   Array.prototype.forEach.call(document.querySelectorAll(".ov-tabs .tab[data-ov-tab]"), function (tab) {
@@ -982,6 +1323,21 @@
     }
     if (status.dataChanged) render();
   }
+
+  /* 支持 URL 指定初始维度：?grain=week|month|day
+   * 旧的 week/month 页面重定向过来时靠它自动落到对应粒度。 */
+  (function initGrainFromUrl() {
+    var m = String(window.location.search || "").match(/[?&]grain=(day|week|month)\b/i);
+    if (!m) return;
+    GRAIN = m[1].toLowerCase();
+    Array.prototype.forEach.call(document.querySelectorAll("[data-dp-gran]"), function (b) {
+      var on = b.getAttribute("data-dp-gran") === GRAIN;
+      b.classList.toggle("dp-mode-active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    var lab = document.getElementById("dpDateLabel");
+    if (lab) lab.textContent = GRAIN === "day" ? "查看日期" : (GRAIN === "week" ? "选择所在周" : "选择所在月");
+  })();
 
   render();
   // 规则加载完成后用统一口径重渲染（展示维度不变）
