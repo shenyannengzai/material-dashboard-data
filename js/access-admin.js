@@ -11,7 +11,7 @@
   var TOPIC = "qishui-dash-access-7f3k2m";
   var TOPIC_URL = "https://ntfy.sh/" + TOPIC;
   var REPO = "shenyannengzai/material-dashboard-data";
-  var ACCESS_PATH = "access.json";
+  var ACCESS_PATH = "data/access.json";
   var API = "https://api.github.com/repos/" + REPO + "/contents/" + ACCESS_PATH;
 
   var GRANT_KEY = "wb_access_grant_v1";

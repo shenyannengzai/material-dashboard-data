@@ -53,7 +53,7 @@
   var ACCESS_FILE = "data/access.json";
   // 授权名单：优先 GitHub API（无 CDN 缓存），失败回落 Pages 静态地址，最后用站点自带文件
   var REMOTE_API = "https://api.github.com/repos/shenyannengzai/material-dashboard-data/contents/access.json";
-  var REMOTE_FILE = "https://shenyannengzai.github.io/material-dashboard-data/access.json";
+  var REMOTE_FILE = "https://shenyannengzai.github.io/material-dashboard-data/data/access.json";
 
   // 申请队列：申请人提交、管理员面板读取、管理员审批后回写通知
   var TOPIC = "qishui-dash-access-7f3k2m";
