@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>汽水创意数据看板 · 每日数据概览</title>
+  <link rel="stylesheet" href="css/style.css?v=37">
+  <script src="js/access-gate.js?v=7"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <img src="assets/qishui-logo.jpg?v=2" alt="" width="40" height="40" style="width:40px;height:40px;object-fit:contain;display:block;">
+        </div>
+        <div class="brand-text">
+          <h1>汽水创意数据看板</h1>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="topbar-primary">
+          <button class="btn btn-share btn-sm" type="button" data-copy-share="index.html" title="复制包含访问码的完整链接，粘贴到飞书即可分享">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
+              <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>
+            </svg>
+            分享链接
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar" aria-label="数据模块导航">
+        <div class="sidebar-title">数据模块</div>
+        <div class="side-module side-module-group side-module-open">
+          <div class="side-module-head">
+          <button class="side-module-toggle-head" type="button" aria-expanded="true" aria-controls="nav-creative">
+            <span class="side-module-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 11.5 12 4l9 7.5"/>
+                <path d="M5.5 10.5V20h13v-9.5"/>
+                <path d="M10 20v-6h4v6"/>
+              </svg>
+            </span>
+            <span class="side-module-meta"><strong>创意数据</strong></span>
+            <svg class="side-module-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+          <nav id="nav-creative" class="side-nav side-subnav" aria-label="创意数据功能">
+            <a class="side-link side-link-active" href="index.html">每日数据概览</a>
+            <a class="side-link" href="group-data.html">每周数据汇总</a>
+            <a class="side-link" href="month-summary.html">每月数据汇总</a>
+            <a class="side-link" href="layer-data.html">创意分层数据</a>
+            <a class="side-link" href="top500-share.html">大盘top份额占比</a>
+          </nav>
+        </div>
+        <div class="side-module side-module-group">
+          <div class="side-module-head">
+          <button class="side-module-toggle-head" type="button" aria-expanded="false" aria-controls="nav-dashboard">
+            <span class="side-module-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="8" height="7" rx="2"/>
+                <rect x="13" y="4" width="8" height="7" rx="2"/>
+                <rect x="3" y="14" width="8" height="7" rx="2"/>
+                <path d="M16 14v7m-3.5-3.5h7"/>
+              </svg>
+            </span>
+            <span class="side-module-meta"><strong>投创每日互通</strong></span>
+            <svg class="side-module-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+          <nav id="nav-dashboard" class="side-nav side-subnav" aria-label="投创每日互通看板" hidden>
+            <a class="side-link" href="top20.html">每日 TOP20 追踪</a>
+            <a class="side-link" href="material-review.html">每日新过审素材</a>
+            <a class="side-link" href="biweekly.html">双周新素材 2000+</a>
+          </nav>
+        </div>
+        <div class="side-module side-module-group">
+          <div class="side-module-head">
+          <button class="side-module-toggle-head" type="button" aria-expanded="false" aria-controls="nav-insight">
+            <span class="side-module-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 3v18M3 12h18"/>
+              </svg>
+            </span>
+            <span class="side-module-meta"><strong>创意洞察</strong></span>
+            <svg class="side-module-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+          <nav id="nav-insight" class="side-nav side-subnav" aria-label="创意洞察功能" hidden>
+            <a class="side-link" href="gold-insight.html">金币洞察</a>
+            <a class="side-link" href="non-gold-insight.html">非金币洞察</a>
+            <a class="side-link" href="youmi-new-insight.html">有米云新增洞察</a>
+          </nav>
+        </div>
+        <div class="sidebar-bottom">
+          <nav class="side-nav side-standalone" aria-label="工具">
+            <a class="side-link" href="data-rule-editor.html">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h16M4 12h16M4 17h10"/>
+                <circle cx="18" cy="17" r="2.2"/>
+              </svg>
+              取数逻辑修改器
+            </a>
+          </nav>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="context-bar">
+          <div class="context-left">
+            <span id="lastUpdated">—</span>
+          </div>
+          <div class="context-right">
+            <label class="date-control">
+              <span class="date-control-label">查看日期</span>
+              <input id="overviewDateSelect" class="input" type="date" aria-label="选择查看日期" title="点击打开日历选择数据日期">
+            </label>
+            <span id="syncBadge" class="sync-badge sync-cloud" title="数据实时同步云端，分享链接即可查看">
+              <span class="sync-dot"></span><span id="syncBadgeText">实时共享</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- 页面内导航：项目概览 / 分方向数据 / 分组数据 -->
+        <div class="tabs ov-tabs" role="tablist">
+          <button class="tab tab-active" type="button" data-ov-tab="overview" role="tab" aria-selected="true">项目概览</button>
+          <button class="tab" type="button" data-ov-tab="direction" role="tab" aria-selected="false">分方向数据</button>
+          <button class="tab" type="button" data-ov-tab="group" role="tab" aria-selected="false">分组数据</button>
+        </div>
+
+        <div class="tab-content" data-ov-panel="overview">
+          <!-- 统计规则说明 -->
+          <section class="module-slot">
+            <div class="card rule-card">
+              <div class="card-body">
+                <div class="rule-head">
+                  <span class="rule-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+                    </svg>
+                  </span>
+                  <strong>汽水音乐消耗统计规则</strong>
+                </div>
+                <div class="rule-points">
+                  <span>结算周期 <b>180 天</b></span>
+                  <span>当天为 t，最新可查 <b>t-2 日</b>消耗</span>
+                  <span>统计维度：素材创建时间往前推 180 天内的素材，在该统计日的消耗</span>
+                </div>
+                <p class="rule-foot" id="ruleExample">—</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- 核心指标 -->
+          <section class="module-slot">
+            <div class="kpi-grid kpi-three" id="overviewKpi"></div>
+          </section>
+
+          <!-- 与昨日消耗涨跌原因 -->
+          <section class="module-slot" id="deltaReasonSlot"></section>
+
+          <!-- 数据来源说明 -->
+          <section class="module-slot">
+            <div class="card">
+              <div class="card-head">
+                <div><h2>取数说明</h2><p>当前看板数据来源与各指标口径</p></div>
+              </div>
+              <div class="card-body source-body">
+                <div class="source-row"><span class="source-label">汽水音乐消耗</span><span>取自「每日 TOP20 追踪」所添加表格的当日消耗（dayTotal），按统计日期对应 t-2 日。</span></div>
+                <div class="source-row"><span class="source-label">较前一天</span><span>当前日期与前一日消耗差额（万）及涨跌百分比，涨为红、跌为绿。</span></div>
+                <div class="source-row"><span class="source-label">当月日耗</span><span>当前日期所在月份，当月已刷新总消耗 ÷ 已刷新天数（仅有数据的日期计入）。</span></div>
+                <div class="source-row"><span class="source-label">涨跌原因</span><span>按「素材方向」拆解当日与昨日的消耗差额，列出贡献最大的拉涨 / 拉跌方向，并标注新增投放与停投方向；归因基于每日底表全量素材，不使用 TOP20 名单。</span></div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 分方向数据：按素材方向拆分每日消耗 -->
+        <div class="tab-content" data-ov-panel="direction" hidden>
+          <section class="module-slot">
+            <div class="card">
+              <div class="card-head">
+                <div><h2 id="dirTitle">分方向数据</h2><p id="dirSubtitle">按当日素材方向拆分消耗 · 保留完整方向名（含 LUNA_ 前缀）</p></div>
+              </div>
+              <div class="card-body" id="directionBody" style="padding:0"></div>
+            </div>
+          </section>
+          <section class="module-slot">
+            <div class="card">
+              <div class="card-head"><div><h2>拆分规则</h2><p>与投创每日互通「素材方向」取数逻辑一致</p></div></div>
+              <div class="card-body source-body">
+                <div class="source-row"><span class="source-label">方向取数</span><span>取素材名称中按「-」分割的第 2 段，保留完整方向名（含 LUNA_ 前缀）；无方向字段时自动从素材名称解析。</span></div>
+                <div class="source-row"><span class="source-label">消耗拆分</span><span>按当日底表全部素材的素材方向聚合消耗（非仅 TOP20），按消耗从高到低排序，展示各方向金额与占比；各方向合计等于当日总消耗。</span></div>
+                <div class="source-row"><span class="source-label">金币拆分</span><span>素材方向（归一化后）包含「金币」计入金币消耗，其余全部计入非金币消耗；两类合计等于当日底表总消耗。</span></div>
+                <div class="source-row"><span class="source-label">取数范围</span><span>来自「每日 TOP20 追踪」所选日期对应的消耗底表全量素材，随顶部日期切换同步刷新。</span></div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 分组数据：按素材名称中的人员代号拆分每日消耗 -->
+        <div class="tab-content" data-ov-panel="group" hidden>
+          <section class="module-slot">
+            <div class="card">
+              <div class="card-head">
+                <div><h2 id="grpTitle">分组数据</h2><p id="grpSubtitle">按素材名称代号拆分消耗 · 小组消耗 = 组长 + 后期 · 编导不计入组总</p></div>
+                <button id="grpMatrixCopyBtn" class="btn btn-ghost btn-sm copy-table-btn" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>
+                  </svg>
+                  复制表格
+                </button>
+              </div>
+              <div class="card-body" id="groupBody" style="padding:0"></div>
+            </div>
+          </section>
+          <section class="module-slot">
+            <div class="card">
+              <div class="card-head"><div><h2>拆分规则</h2><p>按素材名称中的人员代号归属小组</p></div></div>
+              <div class="card-body source-body">
+                <div class="source-row"><span class="source-label">一组</span><span>组长 龚鑫(gx)；后期 操基翔(cjx)、蔡照坤(czk)、吴卫衡(wwh)、马芩芩(mqq)、钱本科(qbk)；编导 周子竣(zzj)、桑金叶(sjy)。素材名含 zp+槑/顙 计入龚鑫。</span></div>
+                <div class="source-row"><span class="source-label">二组</span><span>组长 王亚锋(wyf)；后期 邹旭(zx)、金雯(JJW)、刘宇浪(Lazy/lyl)、杨学志(yay)、徐如懿(xry)、吴文菲(wwf)、潘泽腾(pzt)、周亚兵(zyb)；编导 李君茹(ljr)、王雨萌(wym)。素材名含 zp+珺/檬 计入王亚锋。</span></div>
+                <div class="source-row"><span class="source-label">三组</span><span>组长 唐能(tnt)；后期 刘文哲(lwz)、刘颖(liuy)、周顺洪(zsh)；编导 程笑妍(cxy)。</span></div>
+                <div class="source-row"><span class="source-label">消耗归属</span><span>小组消耗 = 该组组长 + 后期代号的素材消耗；素材中同时出现后期与编导代号时按后期归属小组，编导消耗不计入组总。</span></div>
+                <div class="source-row"><span class="source-label">其他</span><span>素材名称中未命中上述任一代号的消耗归为「其他」，与各小组并列展示。</span></div>
+                <div class="source-row"><span class="source-label">取数范围</span><span>来自「每日 TOP20 追踪」所选日期的名单数据，随顶部日期切换同步刷新；代号匹配不区分大小写。</span></div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <footer class="footer">
+      <span>数据实时同步云端 · 分享链接即可查看最新数据</span>
+      <span id="moduleList">每日数据概览</span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="vendor/workbuddy-cloud-sdk.js"></script>
+  <script>if (!window.WorkBuddyCloud) document.write('<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"><\/script>');</script>
+  <script src="js/seed-data.js?v=11"></script>
+  <script src="js/snapshot.js?v=6"></script>
+  <script src="js/store.js?v=16"></script>
+  <script src="js/rule-engine.js?v=8"></script>
+  <script src="js/direction-agg-store.js?v=3"></script>
+  <script src="js/pie-chart.js?v=1"></script>
+  <script src="js/table-copy.js?v=11"></script>
+  <script src="js/cloud.js?v=25"></script>
+  <script src="js/share.js?v=13"></script>
+  <script src="js/auto-publish.js?v=3"></script>
+  <script src="js/date-picker.js?v=8"></script>
+  <script src="js/overview.js?v=19"></script>
+</body>
+</html>

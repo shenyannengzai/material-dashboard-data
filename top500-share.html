@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>汽水创意数据看板 · top500份额占比</title>
+  <link rel="stylesheet" href="css/style.css?v=31">
+  <script src="js/access-gate.js?v=7"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <img src="assets/qishui-logo.jpg?v=2" alt="" width="40" height="40" style="width:40px;height:40px;object-fit:contain;display:block;">
+        </div>
+        <div class="brand-text">
+          <h1>汽水创意数据看板</h1>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="topbar-primary">
+          <button class="btn btn-share btn-sm" type="button" data-copy-share="top500-share.html" title="复制包含访问码的完整链接，粘贴到飞书即可分享">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
+              <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>
+            </svg>
+            分享链接
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar" aria-label="数据模块导航">
+        <div class="sidebar-title">数据模块</div>
+        <div class="side-module side-module-group side-module-open">
+          <div class="side-module-head">
+          <button class="side-module-toggle-head" type="button" aria-expanded="true" aria-controls="nav-creative">
+            <span class="side-module-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 11.5 12 4l9 7.5"/>
+                <path d="M5.5 10.5V20h13v-9.5"/>
+                <path d="M10 20v-6h4v6"/>
+              </svg>
+            </span>
+            <span class="side-module-meta"><strong>创意数据</strong></span>
+            <svg class="side-module-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+          <nav id="nav-creative" class="side-nav side-subnav" aria-label="创意数据功能">
+            <a class="side-link" href="project-summary.html">每日数据概览</a>
+            <a class="side-link" href="group-data.html">每周数据汇总</a>
+            <a class="side-link" href="month-summary.html">每月数据汇总</a>
+            <a class="side-link" href="layer-data.html">创意分层数据</a>
+            <a class="side-link side-link-active" href="top500-share.html">大盘top份额占比</a>
+          </nav>
+        </div>
+        <div class="side-module side-module-group">
+          <div class="side-module-head">
+          <button class="side-module-toggle-head" type="button" aria-expanded="false" aria-controls="nav-dashboard">
+            <span class="side-module-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="8" height="7" rx="2"/>
+                <rect x="13" y="4" width="8" height="7" rx="2"/>
+                <rect x="3" y="14" width="8" height="7" rx="2"/>
+                <path d="M16 14v7m-3.5-3.5h7"/>
+              </svg>
+            </span>
+            <span class="side-module-meta"><strong>投创每日互通</strong></span>
+            <svg class="side-module-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+          <nav id="nav-dashboard" class="side-nav side-subnav" aria-label="投创每日互通看板" hidden>
+            <a class="side-link" href="top20.html">每日 TOP20 追踪</a>
+            <a class="side-link" href="material-review.html">每日新过审素材</a>
+            <a class="side-link" href="biweekly.html">双周新素材 2000+</a>
+          </nav>
+        </div>
+        <div class="side-module side-module-group">
+          <div class="side-module-head">
+          <button class="side-module-toggle-head" type="button" aria-expanded="false" aria-controls="nav-insight">
+            <span class="side-module-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 3v18M3 12h18"/>
+              </svg>
+            </span>
+            <span class="side-module-meta"><strong>创意洞察</strong></span>
+            <svg class="side-module-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+          <nav id="nav-insight" class="side-nav side-subnav" aria-label="创意洞察功能" hidden>
+            <a class="side-link" href="gold-insight.html">金币洞察</a>
+            <a class="side-link" href="non-gold-insight.html">非金币洞察</a>
+            <a class="side-link" href="youmi-new-insight.html">有米云新增洞察</a>
+          </nav>
+        </div>
+        <div class="sidebar-bottom">
+          <nav class="side-nav side-standalone" aria-label="工具">
+            <a class="side-link" href="data-rule-editor.html">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h16M4 12h16M4 17h10"/>
+                <circle cx="18" cy="17" r="2.2"/>
+              </svg>
+              取数逻辑修改器
+            </a>
+          </nav>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="context-bar">
+          <div class="context-left"><span>创意数据功能</span></div>
+          <div class="context-right">
+            <span class="sync-badge sync-cloud" title="页面可公开分享，入口已就绪">
+              <span class="sync-dot"></span><span>实时共享</span>
+            </span>
+          </div>
+        </div>
+        <!-- 页面内导航：top500与250占比 / top50新素材占比 -->
+        <div class="tabs share-tabs" role="tablist">
+          <button class="tab tab-active" type="button" data-share-tab="top500" role="tab" aria-selected="true">top500与250占比</button>
+          <button class="tab" type="button" data-share-tab="top50" role="tab" aria-selected="false">top50新素材占比</button>
+        </div>
+
+        <div class="tab-content" data-share-panel="top500">
+          <div class="share-import-bar">
+            <div class="share-import-info">
+              <strong>大盘 top 份额占比</strong>
+              <span id="top500SourceMeta">正在加载底表…</span>
+            </div>
+            <div class="share-import-actions">
+              <label class="btn btn-primary btn-sm share-import-label" for="top500FileInput">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 16V4M6 10l6-6 6 6M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/>
+                </svg>
+                导入底表 CSV
+              </label>
+              <input id="top500FileInput" type="file" accept=".csv,text/csv,text/plain" hidden>
+              <button id="top500ResetBtn" class="btn btn-ghost btn-sm" type="button">恢复默认底表</button>
+            </div>
+          </div>
+          <p class="share-note">口径说明：方向与小组优先按「取数逻辑修改器」规则解析；top250 取底表消耗排名前 250 条素材。所有日耗 = 对应消耗 ÷ 7。底表为单期快照，上上周数量 / 日耗与消耗环比保留模板列位，待接入上期数据后自动计算。</p>
+
+          <section class="module-slot">
+            <div class="card">
+              <div class="card-head">
+                <div><h2>top500 代理占比</h2><p>按细分方向拆分总大盘与星邦占比</p></div>
+                <button id="top500AgentCopyBtn" class="btn btn-ghost btn-sm copy-table-btn" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>
+                  </svg>
+                  复制表格
+                </button>
+              </div>
+              <div id="top500AgentHost" class="card-body share-table-body">
+                <div class="empty-state">正在计算 top500 代理占比…</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="module-slot">
+            <div class="card">
+              <div class="card-head">
+                <div><h2>top500 小组占比</h2><p>按细分方向拆分 1组 / 2组 / 3组 / 其他</p></div>
+                <button id="top500GroupCopyBtn" class="btn btn-ghost btn-sm copy-table-btn" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>
+                  </svg>
+                  复制表格
+                </button>
+              </div>
+              <div id="top500GroupHost" class="card-body share-table-body">
+                <div class="empty-state">正在计算 top500 小组占比…</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="module-slot">
+            <div class="card">
+              <div class="card-head">
+                <div><h2>top250 代理占比</h2><p>消耗 TOP 250 按 1-10 / 11-100 / 101-250 分档</p></div>
+                <button id="top250AgentCopyBtn" class="btn btn-ghost btn-sm copy-table-btn" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>
+                  </svg>
+                  复制表格
+                </button>
+              </div>
+              <div id="top250AgentHost" class="card-body share-table-body">
+                <div class="empty-state">正在计算 top250 代理占比…</div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="tab-content" data-share-panel="top50" hidden>
+          <div class="share-import-bar">
+            <div class="share-import-info">
+              <strong>top50 新素材占比</strong>
+              <span id="top50SourceMeta">正在加载底表…</span>
+            </div>
+            <div class="share-import-actions">
+              <label class="btn btn-primary btn-sm share-import-label" for="top50FileInput">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 16V4M6 10l6-6 6 6M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/>
+                </svg>
+                导入底表 CSV
+              </label>
+              <input id="top50FileInput" type="file" accept=".csv,text/csv,text/plain" hidden>
+              <button id="top50ResetBtn" class="btn btn-ghost btn-sm" type="button">恢复默认底表</button>
+            </div>
+          </div>
+          <p class="share-note">口径说明：底表为消耗排名前 50 条新素材，代理按所有者拆分，小组优先按「取数逻辑修改器」规则解析；消耗占比以 top50 总消耗为分母。底表为单期快照，上上周数量 / 消耗 / 消耗占比与增减趋势保留模板列位，待接入上期数据后自动计算。</p>
+
+          <section class="module-slot">
+            <div class="card">
+              <div class="card-head">
+                <div><h2>top50 新素材占比</h2><p>按代理（星邦 / 鲸鱼 / 品众 / 优矩）与小组（一组 / 二组 / 三组 / 其他）拆分</p></div>
+                <button id="top50ShareCopyBtn" class="btn btn-ghost btn-sm copy-table-btn" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>
+                  </svg>
+                  复制表格
+                </button>
+              </div>
+              <div id="top50ShareHost" class="card-body share-table-body">
+                <div class="empty-state">正在计算 top50 新素材占比…</div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <footer class="footer">
+      <span>数据实时同步云端 · 分享链接即可查看最新数据</span>
+      <span>创意数据功能 · 大盘top份额占比</span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="js/rule-engine.js?v=8"></script>
+  <script src="js/table-copy.js?v=10"></script>
+  <script src="js/share.js?v=13"></script>
+  <script src="js/auto-publish.js?v=3"></script>
+  <script src="js/top500-tabs.js?v=1"></script>
+  <script src="js/top500-share.js?v=2"></script>
+  <script src="js/top50-share.js?v=1"></script>
+</body>
+</html>

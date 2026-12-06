@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>汽水创意数据看板 · 取数逻辑修改器</title>
+  <link rel="stylesheet" href="css/style.css?v=37">
+  <script src="js/access-gate.js?v=7"></script>
+</head>
+<body>
+  <div class="app-shell">
+
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <img src="assets/qishui-logo.jpg?v=2" alt="" width="40" height="40" style="width:40px;height:40px;object-fit:contain;display:block;">
+        </div>
+        <div class="brand-text">
+          <h1>汽水创意数据看板</h1>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="topbar-primary">
+          <button class="btn btn-share btn-sm" type="button" data-copy-share="data-rule-editor.html" title="复制包含访问码的完整链接，粘贴到飞书即可分享">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
+              <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>
+            </svg>
+            分享链接
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar" aria-label="数据模块导航">
+        <div class="sidebar-title">数据模块</div>
+        <div class="side-module side-module-group">
+          <div class="side-module-head">
+          <button class="side-module-toggle-head" type="button" aria-expanded="false" aria-controls="nav-creative">
+            <span class="side-module-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 11.5 12 4l9 7.5"/>
+                <path d="M5.5 10.5V20h13v-9.5"/>
+                <path d="M10 20v-6h4v6"/>
+              </svg>
+            </span>
+            <span class="side-module-meta"><strong>创意数据</strong></span>
+            <svg class="side-module-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+          <nav id="nav-creative" class="side-nav side-subnav" aria-label="创意数据功能" hidden>
+            <a class="side-link" href="index.html">每日数据概览</a>
+            <a class="side-link" href="group-data.html">每周数据汇总</a>
+            <a class="side-link" href="month-summary.html">每月数据汇总</a>
+            <a class="side-link" href="layer-data.html">创意分层数据</a>
+            <a class="side-link" href="top500-share.html">大盘top份额占比</a>
+          </nav>
+        </div>
+        <div class="side-module side-module-group side-module-open">
+          <div class="side-module-head">
+          <button class="side-module-toggle-head" type="button" aria-expanded="true" aria-controls="nav-dashboard">
+            <span class="side-module-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="8" height="7" rx="2"/>
+                <rect x="13" y="4" width="8" height="7" rx="2"/>
+                <rect x="3" y="14" width="8" height="7" rx="2"/>
+                <path d="M16 14v7m-3.5-3.5h7"/>
+              </svg>
+            </span>
+            <span class="side-module-meta"><strong>投创每日互通</strong></span>
+            <svg class="side-module-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+          <nav id="nav-dashboard" class="side-nav side-subnav" aria-label="投创每日互通看板">
+            <a class="side-link" href="top20.html">每日 TOP20 追踪</a>
+            <a class="side-link" href="material-review.html">每日新过审素材</a>
+            <a class="side-link" href="biweekly.html">双周新素材 2000+</a>
+          </nav>
+        </div>
+        <div class="side-module side-module-group">
+          <div class="side-module-head">
+          <button class="side-module-toggle-head" type="button" aria-expanded="false" aria-controls="nav-insight">
+            <span class="side-module-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 3v18M3 12h18"/>
+              </svg>
+            </span>
+            <span class="side-module-meta"><strong>创意洞察</strong></span>
+            <svg class="side-module-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+          <nav id="nav-insight" class="side-nav side-subnav" aria-label="创意洞察功能" hidden>
+            <a class="side-link" href="gold-insight.html">金币洞察</a>
+            <a class="side-link" href="non-gold-insight.html">非金币洞察</a>
+            <a class="side-link" href="youmi-new-insight.html">有米云新增洞察</a>
+          </nav>
+        </div>
+        <div class="sidebar-bottom">
+          <nav class="side-nav side-standalone" aria-label="工具">
+            <a class="side-link side-link-active" href="data-rule-editor.html">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h16M4 12h16M4 17h10"/>
+                <circle cx="18" cy="17" r="2.2"/>
+              </svg>
+              取数逻辑修改器
+            </a>
+          </nav>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="context-bar">
+          <div class="context-left">
+            <span id="ruleStatus" class="sync-badge">正在加载云端规则…</span>
+          </div>
+          <div class="context-right">
+            <button id="resetRulesBtn" class="btn btn-ghost" type="button" title="清掉本机改动，回到已发布的规则">
+              恢复发布版
+            </button>
+            <button id="publishRulesBtn" class="btn btn-ghost" type="button" title="把当前规则发布给所有访问者">
+              发布到分享链接
+            </button>
+            <button id="addRuleBtn" class="btn btn-primary" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14"/>
+              </svg>
+              添加规则
+            </button>
+          </div>
+        </div>
+
+        <div id="ruleGroups"></div>
+      </main>
+    </div>
+
+    <footer class="footer">
+      <span id="ruleSyncHint">改动在本机立即生效；点「发布到分享链接」后所有访问者同步</span>
+      <span id="ruleCount">已加载规则：—</span>
+    </footer>
+  </div>
+
+  <!-- 发布规则弹窗 -->
+  <div id="publishModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close-publish-modal></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="publishTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="publishTitle">发布规则到分享链接</h2>
+          <p>发布后所有打开链接的人都使用这份取数口径</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-publish-modal aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <label class="field">
+          <span class="field-label">GitHub 发布令牌（只需填一次，仅保存在本机浏览器）</span>
+          <input id="publishToken" class="input" type="password" placeholder="ghp_… 或 github_pat_…" autocomplete="off">
+        </label>
+        <p class="share-note" style="margin-top:10px">
+          令牌用于把规则写入数据仓库，只保存在你自己的浏览器里，不会随页面分享出去。
+          发布后 GitHub Pages 有约 10 分钟缓存，期间其他访客可能仍看到旧口径；
+          你自己的浏览器已立即生效。
+        </p>
+        <p id="publishResult" class="share-note" style="margin-top:8px"></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-publish-modal>取消</button>
+        <button id="confirmPublishBtn" class="btn btn-primary" type="button">确认发布</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 添加 / 编辑规则弹窗 -->
+  <div id="addRuleModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close-rule-modal></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="addRuleTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="addRuleTitle">添加取数规则</h2>
+          <p id="ruleModalDesc">从上到下先命中先生效；新增条目请放在更具体的位置</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-rule-modal aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="rule-add-form">
+          <label class="field span-2">
+            <span class="field-label">规则分组</span>
+            <select id="ruleSection" class="input"></select>
+            <span class="field-hint">选择已有分组，或选择「自定义新分组」后填写名称</span>
+          </label>
+          <label class="field span-2" id="customSectionWrap" hidden>
+            <span class="field-label">新分组名称</span>
+            <input id="customSection" class="input" type="text" placeholder="例如：代理 · 特殊口径">
+          </label>
+          <label class="field">
+            <span class="field-label">关键词 / 条件</span>
+            <input id="ruleKey" class="input" type="text" placeholder="例如：金币音乐新ultra">
+          </label>
+          <label class="field">
+            <span class="field-label">输出 / 口径</span>
+            <input id="ruleValue" class="input" type="text" placeholder="例如：LUNA_金币音乐新ultra">
+          </label>
+          <label class="field span-2">
+            <span class="field-label">备注（可选）</span>
+            <input id="ruleNote" class="input" type="text" placeholder="例如：插入到 high/mid 之后、金币音乐新之前">
+          </label>
+          <label class="field span-2" id="ruleSortWrap" hidden>
+            <span class="field-label">排序值</span>
+            <input id="ruleSort" class="input" type="number" step="1" placeholder="数字越小越靠前">
+            <span class="field-hint">用于调整规则优先级；从上到下先命中先生效</span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-rule-modal>取消</button>
+        <button id="confirmAddRuleBtn" class="btn btn-primary" type="button" disabled>确认添加</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="vendor/workbuddy-cloud-sdk.js"></script>
+  <script>if (!window.WorkBuddyCloud) document.write('<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"><\/script>');</script>
+  <script src="js/share.js?v=13"></script>
+  <script src="js/auto-publish.js?v=3"></script>
+  <script src="js/snapshot.js?v=6"></script>
+  <script src="js/rule-engine.js?v=8"></script>
+  <script src="js/data-rule-store.js?v=7"></script>
+</body>
+</html>

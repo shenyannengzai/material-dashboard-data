@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>汽水创意数据看板</title>
+  <script>
+    // 首页默认进入「创意数据 · 每日数据概览」，保留分享码等查询参数
+    (function () {
+      var target = "project-summary.html" + window.location.search + window.location.hash;
+      window.location.replace(target);
+    })();
+  </script>
+  <script src="js/access-gate.js?v=7"></script>
+</head>
+<body>
+  <noscript><a href="project-summary.html">进入每日数据概览</a></noscript>
+</body>
+</html>

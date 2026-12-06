@@ -1,0 +1,309 @@
+/**
+ * 分享链接守卫
+ * 站点通过 sharecode 参数控制访问（飞书/微信等转发时容易丢失问号后的参数）。
+ * 本模块负责：
+ *   1) 记住当前链接里的 sharecode（URL > 本地缓存 > 内置默认值）
+ *   2) 自动给站内导航链接补上 sharecode，避免点「每日 TOP20」回到首页时变成 403
+ *   3) 提供「复制分享链接」入口，让用户拿到可直接转发的完整链接
+ */
+(function () {
+  // 发布链接的默认分享码；当 URL 与本地缓存都没有时使用，保证站内跳转不中断
+  var DEFAULT_SHARE_CODE = "BTK6CYLEX7";
+  var STORAGE_KEY = "wb_dashboard_sharecode_v1";
+  // 正式发布后的公网域名。本地预览 / 127.0.0.1 打开时，分享链接一律指向这里，
+  // 避免把只有自己能访问的本地地址发给同事（对方打开就是「无法访问此网站」）。
+  var PUBLIC_ORIGIN = "https://material-dashboard-97048.app.workbuddy.host";
+
+  function isLocalOrigin(origin) {
+    return /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])(:\d+)?$/i.test(origin || "") ||
+      /\/preview\//i.test(window.location.pathname || "");
+  }
+
+  function fromUrl() {
+    try {
+      var m = window.location.search.match(/[?&]sharecode=([^&#]+)/i);
+      return m ? decodeURIComponent(m[1]) : "";
+    } catch (e) { return ""; }
+  }
+
+  function readCode() {
+    var code = fromUrl();
+    if (code) {
+      try { window.localStorage.setItem(STORAGE_KEY, code); } catch (e) {}
+      return code;
+    }
+    try {
+      var saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) return saved;
+    } catch (e) {}
+    return DEFAULT_SHARE_CODE;
+  }
+
+  var shareCode = readCode();
+
+  function appendCode(url) {
+    if (!url) return url;
+    // 只处理站内相对链接，外部链接 / 锚点 / JS 不动
+    if (/^(https?:|mailto:|tel:|javascript:|#|\/\/)/i.test(url)) return url;
+    var sep = url.indexOf("?") >= 0 ? "&" : "?";
+    return url + sep + "sharecode=" + encodeURIComponent(shareCode);
+  }
+
+  /** 给站内导航链接补上 sharecode，并拦截动态写入后的链接 */
+  function patchNavLinks() {
+    Array.prototype.forEach.call(document.querySelectorAll("a.side-link[href], a.top-nav-link[href]"), function (a) {
+      var href = a.getAttribute("href") || "";
+      if (href.indexOf("sharecode=") !== -1) return;
+      a.setAttribute("href", appendCode(href));
+    });
+  }
+
+  /** 展开/收起一个一级模块，带平滑过渡；不影响其他模块的展开状态 */
+  var NAV_TRANSITION_MS = 320;
+  function setGroupOpen(group, open, animate) {
+    var btn = group.querySelector(".side-module-toggle-head");
+    var nav = group.querySelector(".side-nav.side-subnav");
+    if (!btn || !nav) return;
+    if (nav.__wbNavTimer) { clearTimeout(nav.__wbNavTimer); nav.__wbNavTimer = null; }
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      nav.hidden = false;
+      if (animate) {
+        // 先让浏览器应用折叠态样式，再加展开态，确保过渡动画生效
+        void nav.offsetHeight;
+      } else {
+        nav.style.transition = "none";
+      }
+      group.classList.add("side-module-open");
+      if (!animate) {
+        window.requestAnimationFrame(function () { nav.style.transition = ""; });
+      }
+    } else {
+      group.classList.remove("side-module-open");
+      if (animate) {
+        nav.__wbNavTimer = setTimeout(function () {
+          if (!group.classList.contains("side-module-open")) nav.hidden = true;
+          nav.__wbNavTimer = null;
+        }, NAV_TRANSITION_MS);
+      } else {
+        nav.hidden = true;
+      }
+    }
+  }
+
+  function sidebarGroups() {
+    return Array.prototype.slice.call(document.querySelectorAll(".side-module-group"));
+  }
+
+  /** 记住展开的一级模块，跨页面跳转后仍保留 */
+  var NAV_STATE_KEY = "wb_dashboard_nav_open_v1";
+  function navId(group) {
+    var nav = group.querySelector(".side-nav.side-subnav");
+    return nav && nav.id ? nav.id : "";
+  }
+  function readOpenNavIds() {
+    try {
+      var raw = window.localStorage.getItem(NAV_STATE_KEY);
+      if (!raw) return null;
+      var arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr : null;
+    } catch (e) { return null; }
+  }
+  function saveOpenNavIds() {
+    try {
+      var ids = sidebarGroups().filter(function (g) {
+        return g.classList.contains("side-module-open");
+      }).map(navId).filter(Boolean);
+      window.localStorage.setItem(NAV_STATE_KEY, JSON.stringify(ids));
+    } catch (e) {}
+  }
+
+  function bindSidebarAccordion() {
+    Array.prototype.forEach.call(document.querySelectorAll(".side-module-toggle-head"), function (btn) {
+      btn.addEventListener("click", function () {
+        var group = btn.closest ? btn.closest(".side-module-group") : null;
+        if (!group) return;
+        // 只切换当前模块，其他已展开的模块保持展开
+        setGroupOpen(group, btn.getAttribute("aria-expanded") !== "true", true);
+        saveOpenNavIds();
+      });
+    });
+  }
+
+  /** 恢复上次展开的模块；当前页模块已由 HTML 预设，避免首屏再变化造成跳动 */
+  function syncActiveSidebarGroup() {
+    var groups = sidebarGroups();
+    if (!groups.length) return;
+    var saved = readOpenNavIds();
+    var active = document.querySelector(".side-link-active");
+    var activeGroup = active && active.closest ? active.closest(".side-module-group") : null;
+
+    groups.forEach(function (g) {
+      // 当前页所属模块：HTML 已预设展开，不重复操作
+      if (g === activeGroup) {
+        if (!g.classList.contains("side-module-open")) setGroupOpen(g, true, false);
+        return;
+      }
+      // 其他模块：按本地记录恢复，未记录的保持 HTML 默认折叠
+      if (!!saved && saved.indexOf(navId(g)) !== -1 && !g.classList.contains("side-module-open")) {
+        setGroupOpen(g, true, false);
+      }
+    });
+    saveOpenNavIds();
+  }
+
+  /** 当前页面可对外转发的完整链接（本地预览时强制换成公网域名） */
+  function fullLink(page) {
+    var local = isLocalOrigin(window.location.origin);
+    var origin = local ? PUBLIC_ORIGIN : window.location.origin;
+    // 本地预览路径形如 /preview/p1/index.html，需去掉 /preview/pX 前缀
+    var path = window.location.pathname.replace(/^\/preview\/[^/]+\//, "/");
+    if (!path || path === "/") path = "/index.html";
+    var base = origin + path;
+    if (page) base = base.replace(/[^/]*$/, page);
+    return base + "?sharecode=" + encodeURIComponent(shareCode);
+  }
+
+  function toast(msg, isError) {
+    var el = document.getElementById("toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.className = isError ? "toast error" : "toast";
+    el.hidden = false;
+    setTimeout(function () { el.hidden = true; }, 3600);
+  }
+
+  /**
+   * 复制文本到剪贴板。
+   *
+   * 自带实现，不依赖 table-copy.js（部分页面没有引入它，导致复制必然失败）：
+   *   1. 先在点击手势的同步栈里用 execCommand，最稳，不依赖权限
+   *   2. 不行再用异步剪贴板 API
+   */
+  function copyInstant(text) {
+    // ① 同步 execCommand：必须在用户手势的同步调用里执行
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      ta.style.left = "-9999px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try { ta.setSelectionRange(0, ta.value.length); } catch (e) { /* 忽略 */ }
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      if (ok) return true;
+    } catch (e) { /* 继续尝试下一种方式 */ }
+
+    // ② 异步剪贴板 API
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard.writeText(text).then(function () {
+        toast("完整分享链接已复制，粘贴即可分享");
+      }).catch(function () {
+        toast("复制失败，请手动复制地址栏链接", true);
+      });
+      return "async";
+    }
+    return false;
+  }
+
+  /** 复制成功后在按钮上给一个短暂的文字反馈（保留图标） */
+  function flashButton(btn, ok) {
+    if (!btn) return;
+    if (!btn.dataset.originHtml) btn.dataset.originHtml = btn.innerHTML;
+    var icon = btn.querySelector("svg");
+    var label = ok ? "已复制" : "复制失败";
+    if (icon) {
+      btn.innerHTML = icon.outerHTML + " " + label;
+    } else {
+      btn.textContent = label;
+    }
+    clearTimeout(btn.__wbFlashTimer);
+    btn.__wbFlashTimer = setTimeout(function () {
+      btn.innerHTML = btn.dataset.originHtml;
+    }, 1600);
+  }
+
+  function bindCopyButtons() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-copy-share]"), function (btn) {
+      btn.addEventListener("click", function () {
+        var link = fullLink(btn.getAttribute("data-copy-share") || "");
+        var result = copyInstant(link);
+
+        if (result === true) {
+          toast("完整分享链接已复制，粘贴到飞书即可分享（含访问码）");
+          flashButton(btn, true);
+        } else if (result === "async") {
+          // 异步路径的提示由 copyInstant 内部负责
+          flashButton(btn, true);
+        } else {
+          toast("复制失败，请手动复制地址栏链接（含 sharecode）", true);
+          flashButton(btn, false);
+        }
+      });
+    });
+  }
+
+  /** 把当前页的高亮项滚进侧边栏可视区。
+   *
+   *  侧边栏是 position:fixed + overflow-y:auto 的独立滚动容器，换页后
+   *  浏览器只保证「页面」滚到顶，不会替你滚动侧栏内部，
+   *  所以下方模块里的看板被选中时，高亮项常常落在看不见的位置。 */
+  function scrollActiveIntoView() {
+    var active = document.querySelector(".side-link-active");
+    if (!active) return;
+    var box = active.closest ? active.closest(".sidebar") : null;
+    if (!box) return;
+    if (box.scrollHeight <= box.clientHeight + 1) return;   // 没有溢出就不用动
+
+    var a = active.getBoundingClientRect();
+    var b = box.getBoundingClientRect();
+    var pad = 12;
+    var base = box.scrollTop + (a.top - b.top);
+    var target;
+
+    if (a.top < b.top + pad) {
+      target = base - pad;                              // 在上方被裁掉：滚上来
+    } else if (a.bottom > b.bottom - pad) {
+      target = base + a.height + pad - box.clientHeight; // 在下方被裁掉：滚下去
+    } else {
+      return;                                            // 已完整可见
+    }
+
+    // 用 auto 而非 smooth：换页瞬间的平滑滚动反而像"页面在动"
+    try {
+      box.scrollTo({ top: Math.max(0, target), behavior: "auto" });
+    } catch (e) {
+      box.scrollTop = Math.max(0, target);
+    }
+  }
+
+  function init() {
+    patchNavLinks();
+    bindSidebarAccordion();
+    syncActiveSidebarGroup();
+    scrollActiveIntoView();
+    bindCopyButtons();
+    // 字体/图标加载完后尺寸可能变化，再校正一次（此时无平滑动画，不产生跳动）
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(scrollActiveIntoView).catch(function () {});
+    }
+    window.addEventListener("load", scrollActiveIntoView);
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+
+  window.ShareLink = {
+    code: shareCode,
+    fullLink: fullLink,
+    patchNavLinks: patchNavLinks
+  };
+})();

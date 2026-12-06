@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>汽水创意数据看板 · 访问审批</title>
+  <link rel="stylesheet" href="css/style.css?v=31">
+  <script>window.WB_SKIP_ACCESS_GATE = true; window.WB_NO_ADMIN_NAV = true;</script>
+  <script src="js/access-gate.js?v=7"></script>
+</head>
+<body>
+  <div class="app-shell">
+
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <img src="assets/qishui-logo.jpg?v=2" alt="" width="40" height="40" style="width:40px;height:40px;object-fit:contain;display:block;">
+        </div>
+        <div class="brand-text">
+          <h1>汽水创意数据看板</h1>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="topbar-primary">
+          <a class="btn btn-secondary btn-sm" href="project-summary.html">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 12H5M12 19l-7-7 7-7"/>
+            </svg>
+            返回看板
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar">
+        <div class="sidebar-title">访问管理</div>
+        <nav class="side-nav side-standalone">
+          <a class="side-link side-link-active" href="access-admin.html">访问审批</a>
+          <a class="side-link" href="data-rule-editor.html">取数逻辑修改器</a>
+        </nav>
+      </aside>
+
+      <main class="main">
+        <div class="context-bar">
+          <div class="context-left">
+            <span id="adminStatus" class="sync-badge">正在加载…</span>
+          </div>
+          <div class="context-right">
+            <button id="clearBtn" class="btn btn-ghost" type="button" title="把当前待审批列表标记为已处理（不影响队列本身）">清理列表</button>
+            <button id="tokenBtn" class="btn btn-ghost" type="button" title="配置写入数据仓库的令牌">发布凭证</button>
+            <button id="refreshBtn" class="btn btn-ghost" type="button">立即刷新</button>
+          </div>
+        </div>
+
+        <div id="adminGate" class="card" hidden>
+          <div class="card-body">
+            <div class="empty-state" style="padding:40px 20px">
+              <strong id="adminGateTitle">需要管理员权限</strong>
+              <span id="adminGateDesc">请先用管理员口令登录。回到看板首页，在申请页点「管理员登录」。</span>
+              <div style="margin-top:18px">
+                <a class="btn btn-primary" href="project-summary.html">去登录</a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="adminBody" hidden>
+          <section class="card" style="margin-bottom:18px">
+            <div class="card-head">
+              <div>
+                <h2>待审批申请</h2>
+                <p>访客提交后会出现在这里，每 5 秒自动刷新</p>
+              </div>
+              <span id="pendingCount" class="badge">0 条</span>
+            </div>
+            <div class="card-body" style="padding:0">
+              <div id="pendingList"></div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <div>
+                <h2>已授权</h2>
+                <p>可随时撤销，撤销后对方需重新申请</p>
+              </div>
+              <span id="approvedCount" class="badge">0 人</span>
+            </div>
+            <div class="card-body" style="padding:0">
+              <div id="approvedList"></div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <footer class="footer">
+      <span>审批通过后立即生效 · 访客无需刷新，约 5 秒自动进入</span>
+      <span id="adminFoot">—</span>
+    </footer>
+  </div>
+
+  <!-- 发布凭证弹窗 -->
+  <div id="tokenModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close-token></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="tokenTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="tokenTitle">发布凭证</h2>
+          <p>用于把授权名单写入数据仓库，只保存在你自己的浏览器</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-token aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <label class="field">
+          <span class="field-label">GitHub 令牌（repo 权限）</span>
+          <input id="tokenInput" class="input" type="password" placeholder="ghp_…" autocomplete="off">
+        </label>
+        <p class="share-note" style="margin-top:12px">
+          令牌只存本机，不会随页面分享出去。审批时用它把名单提交到数据仓库，
+          访客页面几秒内即可读到。
+        </p>
+        <p id="tokenResult" class="share-note" style="margin-top:8px" hidden></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-token>取消</button>
+        <button id="tokenSave" class="btn btn-primary" type="button">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="js/share.js?v=13"></script>
+  <script src="js/auto-publish.js?v=3"></script>
+  <script src="js/access-admin.js?v=3"></script>
+</body>
+</html>

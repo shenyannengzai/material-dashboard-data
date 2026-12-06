@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>汽水创意数据看板 · 双周新素材 2000+</title>
+  <link rel="stylesheet" href="css/style.css?v=31">
+  <script src="js/access-gate.js?v=7"></script>
+</head>
+<body>
+  <div class="app-shell">
+
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <img src="assets/qishui-logo.jpg?v=2" alt="" width="40" height="40" style="width:40px;height:40px;object-fit:contain;display:block;">
+        </div>
+        <div class="brand-text">
+          <h1>汽水创意数据看板</h1>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="topbar-primary">
+          <button class="btn btn-share btn-sm" type="button" data-copy-share="biweekly.html" title="复制包含访问码的完整链接，粘贴到飞书即可分享">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
+              <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>
+            </svg>
+            分享链接
+          </button>
+          <button id="syncToFeishuBtn" class="btn btn-secondary btn-sm" type="button" title="提交当前周期名单到同步队列；提交后请在 WorkBuddy 对话发送「同步飞书」完成写入飞书「2026Q4季度日耗2000+」">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>
+            </svg>
+            同步到飞书
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar" aria-label="数据模块导航">
+        <div class="sidebar-title">数据模块</div>
+        <div class="side-module side-module-group">
+          <div class="side-module-head">
+          <button class="side-module-toggle-head" type="button" aria-expanded="false" aria-controls="nav-creative">
+            <span class="side-module-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 11.5 12 4l9 7.5"/>
+                <path d="M5.5 10.5V20h13v-9.5"/>
+                <path d="M10 20v-6h4v6"/>
+              </svg>
+            </span>
+            <span class="side-module-meta"><strong>创意数据</strong></span>
+            <svg class="side-module-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+          <nav id="nav-creative" class="side-nav side-subnav" aria-label="创意数据功能" hidden>
+            <a class="side-link" href="project-summary.html">每日数据概览</a>
+            <a class="side-link" href="group-data.html">每周数据汇总</a>
+            <a class="side-link" href="month-summary.html">每月数据汇总</a>
+            <a class="side-link" href="layer-data.html">创意分层数据</a>
+            <a class="side-link" href="top500-share.html">大盘top份额占比</a>
+          </nav>
+        </div>
+        <div class="side-module side-module-group side-module-open">
+          <div class="side-module-head">
+          <button class="side-module-toggle-head" type="button" aria-expanded="true" aria-controls="nav-dashboard">
+            <span class="side-module-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="8" height="7" rx="2"/>
+                <rect x="13" y="4" width="8" height="7" rx="2"/>
+                <rect x="3" y="14" width="8" height="7" rx="2"/>
+                <path d="M16 14v7m-3.5-3.5h7"/>
+              </svg>
+            </span>
+            <span class="side-module-meta"><strong>投创每日互通</strong></span>
+            <svg class="side-module-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+          <nav id="nav-dashboard" class="side-nav side-subnav" aria-label="投创每日互通看板">
+            <a class="side-link" href="top20.html">每日 TOP20 追踪</a>
+            <a class="side-link" href="material-review.html">每日新过审素材</a>
+            <a class="side-link side-link-active" href="biweekly.html">双周新素材 2000+</a>
+          </nav>
+        </div>
+        <div class="side-module side-module-group">
+          <div class="side-module-head">
+          <button class="side-module-toggle-head" type="button" aria-expanded="false" aria-controls="nav-insight">
+            <span class="side-module-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 3v18M3 12h18"/>
+              </svg>
+            </span>
+            <span class="side-module-meta"><strong>创意洞察</strong></span>
+            <svg class="side-module-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+          <nav id="nav-insight" class="side-nav side-subnav" aria-label="创意洞察功能" hidden>
+            <a class="side-link" href="gold-insight.html">金币洞察</a>
+            <a class="side-link" href="non-gold-insight.html">非金币洞察</a>
+            <a class="side-link" href="youmi-new-insight.html">有米云新增洞察</a>
+          </nav>
+        </div>
+        <div class="sidebar-bottom">
+          <nav class="side-nav side-standalone" aria-label="工具">
+            <a class="side-link" href="data-rule-editor.html">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h16M4 12h16M4 17h10"/>
+                <circle cx="18" cy="17" r="2.2"/>
+              </svg>
+              取数逻辑修改器
+            </a>
+          </nav>
+        </div>
+      </aside>
+
+      <main class="main">
+      <div class="context-bar">
+        <div class="context-left">
+          <span id="lastUpdated">—</span>
+          <button id="deletePeriodBtn" class="link-danger" type="button" hidden>删除该周期</button>
+        </div>
+        <div class="context-right">
+          <label class="date-control">
+            <span class="date-control-label">查看日期</span>
+            <input id="bwPeriodSelect" class="input" type="date" aria-label="选择查看日期" title="点击打开日历选择数据日期">
+          </label>
+          <span id="syncBadge" class="sync-badge sync-cloud" title="数据实时同步云端，分享链接即可查看">
+            <span class="sync-dot"></span><span id="syncBadgeText">实时共享</span>
+          </span>
+          <button id="addBwBtn" class="btn btn-primary" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            导入双周数据
+          </button>
+        </div>
+      </div>
+
+      <section id="bwKpiModule" class="module-slot"></section>
+      <section id="bwTableModule" class="module-slot"></section>
+
+      </main>
+    </div>
+
+    <footer class="footer">
+      <span>数据实时同步云端 · 分享链接即可查看最新数据</span>
+      <span id="moduleList">已加载模块：—</span>
+    </footer>
+  </div>
+
+  <!-- 导入双周数据弹窗 -->
+  <div id="bwAddModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close-bw-modal></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="bwAddModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="bwAddModalTitle">导入双周新素材数据</h2>
+          <p>上传墨攻原始消耗表或粘贴表格，按素材 CID 合并消耗后仅保留 ≥ 阈值的素材</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-bw-modal aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="threshold-row">
+          <label class="field">
+            <span class="field-label">消耗阈值</span>
+            <input id="bwThresholdInput" type="number" min="0" step="1" value="2000" class="input threshold-input">
+            <span class="field-hint">仅保留消耗 ≥ 该值的素材</span>
+          </label>
+          <label class="field">
+            <span class="field-label">兜底消耗日期</span>
+            <input id="bwImportDate" type="date" class="input">
+            <span class="field-hint">表内无「数据统计时间」列时使用</span>
+          </label>
+        </div>
+
+        <div class="tabs" role="tablist">
+          <button class="tab tab-active" type="button" data-bw-tab="upload" role="tab">上传 CSV 文件</button>
+          <button class="tab" type="button" data-bw-tab="paste" role="tab">粘贴表格内容</button>
+        </div>
+
+        <div class="tab-content" data-bw-panel="upload">
+          <label id="bwDropZone" class="drop-zone" for="bwFileInput">
+            <input id="bwFileInput" type="file" accept=".csv,text/csv,text/plain" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 16V4m0 0L8 8m4-4 4 4M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
+            </svg>
+            <strong>点击选择 CSV 文件</strong>
+            <span>或将文件拖拽到此处</span>
+            <span id="bwFileName" class="file-name" hidden></span>
+          </label>
+        </div>
+
+        <div class="tab-content" data-bw-panel="paste" hidden>
+          <textarea id="bwPasteArea" class="textarea" rows="8" placeholder="从 Excel / 表格中复制粘贴，需包含表头：数据统计时间、素材CID、素材名称、消耗"></textarea>
+        </div>
+
+        <button id="bwParseBtn" class="btn btn-secondary btn-block" type="button">合并筛选并预览</button>
+
+        <div id="bwPreviewBox" class="preview-box" hidden>
+          <div class="preview-head">
+            <strong>合并筛选结果预览</strong>
+            <span id="bwPreviewSummary"></span>
+          </div>
+          <div id="bwPreviewTableWrap" class="preview-table-wrap"></div>
+          <p id="bwPreviewNote" class="preview-note"></p>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-bw-modal>取消</button>
+        <button id="bwConfirmBtn" class="btn btn-primary" type="button" disabled>确认导入</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="vendor/workbuddy-cloud-sdk.js"></script>
+  <script>if (!window.WorkBuddyCloud) document.write('<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"><\/script>');</script>
+  <script>window.BW_PAGE = true;</script>
+  <script src="js/snapshot.js?v=6"></script>
+  <script src="js/store.js?v=16"></script>
+  <script src="js/rule-engine.js?v=8"></script>
+  <script src="js/biweekly-seed.js?v=11"></script>
+  <script src="js/biweekly-store.js?v=12"></script>
+  <script src="js/cloud.js?v=25"></script>
+  <script src="js/registry.js?v=11"></script>
+  <script src="js/table-copy.js?v=11"></script>
+  <script src="js/share.js?v=13"></script>
+  <script src="js/auto-publish.js?v=3"></script>
+  <script src="js/biweekly-modules.js?v=27"></script>
+  <script src="js/biweekly-app.js?v=22"></script>
+  <script src="js/date-picker.js?v=8"></script>
+</body>
+</html>
