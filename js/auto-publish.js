@@ -147,6 +147,22 @@ window.AutoPublish = (function () {
     } catch (e) { return false; }
   }
 
+  /** 反向迁移：老用户令牌只在 localStorage 里（Cookie 空），
+   *  进页面时顺手写一份 Cookie。
+   *  没有这一步，已经贴过令牌的机器换端口仍要重贴一次——
+   *  等于修了个新机器能用、老机器照旧的问题。 */
+  function mirrorTokenToCookie() {
+    try {
+      if (readCookie(COOKIE_TOKEN)) return false;      // 已有，不必再写
+      var t = localStorage.getItem(TOKEN_KEY)
+        || localStorage.getItem("wb_publish_token_v1")
+        || localStorage.getItem(RELAY_TOKEN_KEY)
+        || "";
+      if (!t) return false;
+      return writeCookie(COOKIE_TOKEN, t);
+    } catch (e) { return false; }
+  }
+
   function enabled() {
     return isAdmin() && Boolean(getToken());
   }
@@ -805,9 +821,12 @@ window.AutoPublish = (function () {
     if (window.MRStore && typeof window.MRStore.setChangeHandler === "function") window.MRStore.setChangeHandler(h);
     if (window.BWStore && typeof window.BWStore.setChangeHandler === "function") window.BWStore.setChangeHandler(h);
 
-    // 若 Cookie 里有令牌（比如刚在另一个端口存过），补进本端口 localStorage，
-    // 这样本次打开就等于「已经贴过」，不会再弹横幅。
+    // 两个方向的补齐，缺一不可：
+    //   ① hydrate：Cookie 有（刚在别的端口存过）→ 补进本端口 localStorage
+    //   ② mirror ：本端口 localStorage 有（老用户，Cookie 还没写过）→ 补写 Cookie
+    // 只有这样，「已经贴过令牌的老机器」换端口才不用再贴一次。
     hydrateTokenFromCookie();
+    mirrorTokenToCookie();
 
     // 加载即自检：之前导入的数据早就躺在本机了，不会再有「导入」这个动作来触发提示，
     // 所以必须一进页面就判断「本机有数据、却没有凭证」，否则问题依然不可见。
@@ -860,6 +879,7 @@ window.AutoPublish = (function () {
     showTokenBanner: showTokenBanner,
     getToken: getToken,
     saveToken: saveToken,
-    hydrateTokenFromCookie: hydrateTokenFromCookie
+    hydrateTokenFromCookie: hydrateTokenFromCookie,
+    mirrorTokenToCookie: mirrorTokenToCookie
   };
 })();
