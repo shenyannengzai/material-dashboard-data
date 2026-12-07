@@ -85,10 +85,23 @@
     setBadge("error");
   }
 
-  /** 云端读不到榜单时回落到发布时携带的静态快照 */
+  /** 云端读不到榜单时回落：先取专用的 charts.json（约 36KB），
+   *  再退到合并包 snap.js（约 920KB，含全部底表，仅当 charts.json 缺失时才用）。
+   *  之前一律走 snap.js —— 为了看个榜单要多下 900KB，公网上首屏要等十几秒。 */
   function chartsFromSnapshot() {
-    if (!window.Snapshot || typeof window.Snapshot.loadCharts !== "function") return Promise.resolve([]);
-    return window.Snapshot.loadCharts().then(function (rows) { return rows || []; }).catch(function () { return []; });
+    return fetch("data/charts.json?_t=" + Date.now(), { cache: "no-store", credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        var rows = d && d.rows;
+        if (Array.isArray(rows) && rows.length) return rows;
+        // 兜底：合并数据包
+        if (!window.Snapshot || typeof window.Snapshot.loadCharts !== "function") return [];
+        return window.Snapshot.loadCharts().then(function (r2) { return r2 || []; }).catch(function () { return []; });
+      })
+      .catch(function () {
+        if (!window.Snapshot || typeof window.Snapshot.loadCharts !== "function") return [];
+        return window.Snapshot.loadCharts().then(function (r2) { return r2 || []; }).catch(function () { return []; });
+      });
   }
 
   async function pullChartRows() {
@@ -380,16 +393,22 @@
   }
 
   /* ---------------- 启动 ---------------- */
+
+  // 榜单数据只来自 charts.json / snap.js，与 Cloud 的底表无关。
+  // 所以立刻开始读榜单，不能等 Cloud.bootstrap ——
+  // 公网上 bootstrap 要拉 daily.json / review.json 等几百 KB 底表，
+  // 实测要 20 秒以上，之前把 loadCharts 挂在它后面，页面就长时间空白。
   renderPlatformTabs();
-  var ready = window.Cloud
-    ? window.Cloud.bootstrap(onCloudChange)
-    : Promise.resolve({});
-  ready.then(function (result) {
-    loadCharts();
-    if (result && result.error) showToast("云端连接失败：" + result.error + "，当前显示静态快照数据。", true);
-  }).catch(function () {
-    loadCharts();
-  });
+  loadCharts();
+
+  // Cloud 只用来更新顶部状态徽标，晚点到不影响榜单展示
+  if (window.Cloud && typeof window.Cloud.bootstrap === "function") {
+    window.Cloud.bootstrap(onCloudChange).then(function (result) {
+      if (result && result.error) {
+        showToast("云端连接失败：" + result.error + "，当前显示静态快照数据。", true);
+      }
+    }).catch(function () { /* 忽略：榜单已经渲染出来了 */ });
+  }
 
   // 榜单每日只更新一次，页面停留时每 5 分钟静默刷新即可
   setInterval(function () { loadCharts(); }, 300000);
