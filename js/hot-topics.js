@@ -58,8 +58,11 @@
     var tags = (t.hits || []).slice(0, 4).map(function (h) {
       return '<span class="topic-tag">' + esc(h) + '</span>';
     }).join("");
+    // 抖音封面是带 x-expires 的签名 URL，隔天就会失效。
+    // onerror 时把 img 拿掉、保留灰底占位，避免出现破图或塌成一条细线。
     var cover = t.cover
-      ? '<div class="topic-cover"><img src="' + esc(t.cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></div>'
+      ? '<div class="topic-cover"><img src="' + esc(t.cover) + '" alt="" loading="lazy" ' +
+        'referrerpolicy="no-referrer" onerror="this.parentNode.innerHTML=\'\u266a\'"></div>'
       : '<div class="topic-cover" aria-hidden="true">♪</div>';
     var rankCls = Number(t.rank) <= 10 ? " hot" : "";
     var vcount = t.video_count ? '<span><b>' + t.video_count + '</b> 个视频</span>' : "";
@@ -121,7 +124,8 @@
   function musicRow(s) {
     var rank = Number(s.rank) || 0;
     var cover = s.cover
-      ? '<div class="dy-song-cover"><img src="' + esc(s.cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></div>'
+      ? '<div class="dy-song-cover"><img src="' + esc(s.cover) + '" alt="" loading="lazy" ' +
+        'referrerpolicy="no-referrer" onerror="this.style.display=\'none\'"></div>'
       : '<div class="dy-song-cover"></div>';
     var playBtn = s.preview_url
       ? '<button class="dy-song-play" type="button" data-play="1" ' +
