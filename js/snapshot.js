@@ -26,8 +26,16 @@ window.Snapshot = (function () {
   var bundle = null;      // data/snap.js 解出的合并数据包
   var bundlePromise = null;
 
-  /** 带超时的 JSON 读取；任何异常都归为 null */
-  function fetchJSON(url, noStore) {
+  /**
+   * 带超时 + 重试的 JSON 读取；任何异常最终都归为 null。
+   *
+   * 为什么必须重试：站点在 GitHub Pages，冷缓存时 TTFB 实测 0.4s ~ 9.1s
+   * （CDN 边缘未预热）。原先单次 8s 超时，一超时 meta 就是 null，整条快照
+   * 链路静默失败，页面回落到只有 1 天的种子数据 —— 新访客会看到
+   * 「TOP10 只有 1 天 / 消耗只有 2 万」，而实际有 13 天 / 18 万。
+   * 首次超时后边缘通常已经热了，第二次往往几十毫秒就返回，所以重试很划算。
+   */
+  function fetchOnce(url, noStore) {
     var opts = { cache: noStore ? "no-store" : "default", credentials: "same-origin" };
     var timer = null;
     var abort = null;
@@ -55,6 +63,25 @@ window.Snapshot = (function () {
       return null;
     });
   }
+
+  function fetchJSON(url, noStore) {
+    var tries = 3;
+
+    function attempt(n) {
+      // 重试时换个唯一参数，避免命中的还是那份慢响应/超时缓存
+      var u = n === 0 ? url : url + (url.indexOf("?") < 0 ? "?" : "&") + "_r=" + n;
+      return fetchOnce(u, noStore).then(function (data) {
+        if (data || n + 1 >= tries) return data;
+        var gap = 300 * (n + 1);
+        return new Promise(function (r) { setTimeout(r, gap); }).then(function () {
+          return attempt(n + 1);
+        });
+      });
+    }
+
+    return attempt(0);
+  }
+
 
   function loadMeta() {
     if (meta) return Promise.resolve(meta);
