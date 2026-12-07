@@ -1,6 +1,12 @@
 {
   "version": 1,
   "admin": "2165262649b4080e475c1f6b7787c940815fa0d1aefbe08f5fb1933ac5933a4b",
-  "entries": [],
-  "updated_at": "2026-12-06 23:33:22"
+  "entries": [
+    {
+      "id": "AC-QZPH56",
+      "active": true,
+      "approved_at": "2026-12-07 04:00:46"
+    }
+  ],
+  "updated_at": "2026-12-07 04:00:46"
 }
