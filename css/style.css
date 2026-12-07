@@ -706,6 +706,23 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .empty-state { padding: 48px 20px; text-align: center; color: var(--muted); font-size: 13px; }
 .empty-state strong { display: block; color: var(--text); font-size: 15px; margin-bottom: 6px; }
 
+/* TOP10 骨架：快照未落地时占位，避免先显示残缺的种子数据再跳变 */
+.top10-skeleton { padding: 18px 20px 22px; }
+.top10-skeleton-bar {
+  height: 30px; border-radius: 8px; margin-bottom: 8px;
+  background: linear-gradient(90deg, #f1f5f9 25%, #e8eef6 37%, #f1f5f9 63%);
+  background-size: 400% 100%;
+  animation: top10-shimmer 1.3s ease-in-out infinite;
+}
+.top10-skeleton-note { margin-top: 12px; text-align: center; color: var(--muted); font-size: 12.5px; }
+@keyframes top10-shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .top10-skeleton-bar { animation: none; }
+}
+
 /* ---------- 方向分布 ---------- */
 .chart-list { display: flex; flex-direction: column; gap: 16px; }
 .chart-row { display: grid; grid-template-columns: 180px 1fr 120px; gap: 16px; align-items: center; }

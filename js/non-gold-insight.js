@@ -127,6 +127,19 @@
       .sort(function (a, b) { return b.localeCompare(a); });
   }
 
+  /**
+   * 静态快照是否已经落地。
+   *
+   * Store 里一开始只有内置的 1 天种子数据（11-22），快照异步回来后才会补齐历史。
+   * 用 Cloud 的快照状态判断，避免把「只有种子」误当成「真实只有 1 天数据」。
+   */
+  function snapshotReady() {
+    try {
+      if (window.Cloud && typeof window.Cloud.isSnapshot === "function" && window.Cloud.isSnapshot()) return true;
+    } catch (e) { /* 忽略 */ }
+    return false;
+  }
+
   /** 把给定日期里的单曲素材按 CID 合并进 agg，返回命中的素材行数 */
   function aggregateSingle(dates, agg) {
     var hits = 0;
@@ -192,6 +205,20 @@
     if (!usedDates.length) {
       singleBody.innerHTML = '<div class="empty-state"><strong>暂无统计数据</strong>' +
         '统计窗口 ' + start + " ~ " + end + ' 内暂无每日 TOP20 底表数据，请先在「每日 TOP20 追踪」导入。</div>';
+      return;
+    }
+
+    // 快照还没落地时，Store 里只有内置的 1 天种子数据（11-22）。
+    // 直接渲染会让新访客看到「命中 1 天 / 消耗 2.3 万」，几秒后才跳成「13 天 / 18.8 万」——
+    // 数字先错后对，比多等一下更伤。这里先给骨架，等快照到了再渲染真数据。
+    if (!snapshotReady() && usedDates.length < 3) {
+      singleBody.innerHTML =
+        '<div class="top10-skeleton" role="status" aria-live="polite">' +
+          '<div class="top10-skeleton-bar"></div>' +
+          '<div class="top10-skeleton-bar"></div>' +
+          '<div class="top10-skeleton-bar"></div>' +
+          '<div class="top10-skeleton-note">正在载入完整统计窗口…</div>' +
+        "</div>";
       return;
     }
 
