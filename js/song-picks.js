@@ -30,6 +30,7 @@
   var navCountPicks = document.getElementById("navCountPicks");
   var navCountIdeas = document.getElementById("navCountIdeas");
   var navCountTopics = document.getElementById("navCountTopics");
+  var navCountCharts = document.getElementById("navCountCharts");
 
   var DATA = null;
   var topicRange = "today";
@@ -43,6 +44,7 @@
   var previewTip = document.getElementById("songPreviewTip");
   var previewLink = document.getElementById("songPreviewLink");
   var previewToken = 0;
+  var chartPreviewUrl = null;   // 榜单试听用的 blob 地址，切换/关闭时要回收
 
   function esc(s) {
     if (window.Utils && window.Utils.escapeHtml) return window.Utils.escapeHtml(s);
@@ -73,6 +75,10 @@
     previewToken += 1;
     var old = previewPlayer && previewPlayer.querySelector("audio");
     if (old) { try { old.pause(); old.currentTime = 0; } catch (e) { /* noop */ } }
+    if (chartPreviewUrl) {
+      try { URL.revokeObjectURL(chartPreviewUrl); } catch (e) { /* noop */ }
+      chartPreviewUrl = null;
+    }
     if (previewPlayer) previewPlayer.innerHTML = "";
   }
 
@@ -328,6 +334,291 @@
     topicBody.innerHTML = html;
   }
 
+  /* ==================== ④ 五平台榜单 ==================== */
+
+  /**
+   * 还原原「音乐榜单」页的完整功能：
+   *   5 平台次级页签 · 近七天日期筛选 · 每平台「总榜 / 飙升榜」并排 · 站内试听
+   *
+   * 数据读同源 data/charts.json（约 36KB），不读 920KB 的 snap.js。
+   * 懒加载：只有切到该页签才拉，避免拖慢首屏。
+   *
+   * 试听说明：汽水/抖音榜的 preview_url 是 douyinvod 直链，有 Referer 防盗链，
+   * 不能直接 <audio src>；这里先无来源 fetch 成 blob 再播（与别的页面同一套办法）。
+   * QQ/网易云/酷狗的直链多为平台外链（music.163.com 等），常常 404，
+   * 失败时给出提示并把「前往平台」链接兜住，不静默。
+   */
+  var CHART_PLATFORMS = [
+    { key: "汽水音乐", color: "#2563eb" },
+    { key: "QQ音乐", color: "#0d9488" },
+    { key: "网易云音乐", color: "#db2777" },
+    { key: "酷狗音乐", color: "#d97706" },
+    { key: "抖音音乐", color: "#dc2626" }
+  ];
+  var CHART_LABEL = { total: "总榜", rising: "飙升榜" };
+
+  var chartTabsEl = document.getElementById("platformTabs");
+  var chartBodyEl = document.getElementById("chartBody");
+  var chartDateInput = document.getElementById("chartDateSelect");
+  var chartDateHint = document.getElementById("chartDateHint");
+  var chartLoading = false;
+  var chartLoaded = false;
+  var chartState = { rows: [], date: null, platform: CHART_PLATFORMS[0].key };
+
+  function chartEsc(s) {
+    if (window.Utils && window.Utils.escapeHtml) return window.Utils.escapeHtml(s);
+    return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  /** 近七天可查日期（按日期降序） */
+  function chartDates(rows) {
+    var set = {};
+    (rows || []).forEach(function (r) { if (r.stat_date) set[r.stat_date] = 1; });
+    return Object.keys(set).sort(function (a, b) { return b.localeCompare(a); }).slice(0, 7);
+  }
+
+  function platformColor(key) {
+    for (var i = 0; i < CHART_PLATFORMS.length; i++) {
+      if (CHART_PLATFORMS[i].key === key) return CHART_PLATFORMS[i].color;
+    }
+    return "var(--primary)";
+  }
+
+  /** 某平台在某天的各榜原始记录有哪些平台出现过（顺序固定） */
+  function platformsOf(rows) {
+    var seen = {}, out = [];
+    (rows || []).forEach(function (r) {
+      if (r.platform && !seen[r.platform]) { seen[r.platform] = 1; out.push(r.platform); }
+    });
+    return CHART_PLATFORMS.map(function (p) { return p.key; })
+      .filter(function (k) { return seen[k]; })
+      .concat(out.filter(function (k) {
+        return !CHART_PLATFORMS.some(function (p) { return p.key === k; });
+      }));
+  }
+
+  function renderChartTabs() {
+    if (!chartTabsEl) return;
+    var ps = platformsOf(chartState.rows);
+    chartTabsEl.innerHTML = ps.map(function (k) {
+      var on = k === chartState.platform;
+      return '<button class="tab' + (on ? " tab-active" : "") + '" type="button" role="tab" ' +
+        'aria-selected="' + (on ? "true" : "false") + '" data-platform-tab="' + chartEsc(k) + '">' +
+        chartEsc(k) + "</button>";
+    }).join("");
+  }
+
+  /** 单个榜单表格 */
+  function buildChartBlock(rec, platform, chartType, date) {
+    var label = CHART_LABEL[chartType] || chartType;
+    var songs = rec && Array.isArray(rec.songs) ? rec.songs : [];
+    var head = '<div class="subchart-head">' +
+      '<div class="subchart-title"><span class="subchart-dot" style="background:' +
+        chartEsc(platformColor(platform)) + '"></span>' + chartEsc(label) + "</div>" +
+      '<span class="subchart-meta">共 ' + songs.length + " 首</span></div>";
+
+    if (!songs.length) {
+      return '<div class="subchart">' + head +
+        '<div class="topic-empty" style="padding:26px 14px">该榜单本轮未抓到数据</div></div>';
+    }
+
+    var body = songs.map(function (s, i) {
+      var rank = Number(s.rank) || (i + 1);
+      var hasAudio = !!s.preview_url;
+      return "<tr>" +
+        '<td class="rank-cell"><span class="rank' + (rank <= 3 ? " rank-" + rank : "") + '">' +
+          rank + "</span></td>" +
+        "<td><button type=\"button\" class=\"song-name-btn\" title=\"点击试听\" " +
+          'data-chart-play="1" ' +
+          'data-title="' + chartEsc(s.title) + '" ' +
+          'data-artist="' + chartEsc(s.artist || "") + '" ' +
+          'data-platform="' + chartEsc(platform) + '" ' +
+          'data-audio="' + chartEsc(s.preview_url || "") + '" ' +
+          'data-url="' + chartEsc(s.play_url || "") + '"' +
+          (hasAudio ? "" : ' data-no-audio="1"') + ">" +
+          chartEsc(s.title) + "</button></td>" +
+        "<td>" + chartEsc(s.artist || "—") + "</td>" +
+      "</tr>";
+    }).join("");
+
+    return '<div class="subchart">' + head +
+      '<div class="table-wrap"><table class="data-table">' +
+        '<thead><tr><th class="rank-cell">#</th><th>歌曲</th><th>歌手</th></tr></thead>' +
+        "<tbody>" + body + "</tbody>" +
+      "</table></div></div>";
+  }
+
+  function renderChartTable() {
+    if (!chartBodyEl) return;
+    var rows = chartState.rows || [];
+    var dates = chartDates(rows);
+    var date = chartState.date && dates.indexOf(chartState.date) !== -1
+      ? chartState.date : dates[0];
+    chartState.date = date || null;
+
+    if (!rows.length || !date) {
+      chartBodyEl.innerHTML = '<div class="topic-empty"><strong>暂无榜单数据</strong>' +
+        "请确认每日 9:00 的抓取任务已运行。</div>";
+      if (chartDateHint) chartDateHint.textContent = "近七天可查";
+      return;
+    }
+
+    var platform = chartState.platform;
+    var totalRec = null, risingRec = null;
+    rows.forEach(function (r) {
+      if (r.stat_date !== date || r.platform !== platform) return;
+      if (r.chart_type === "total") totalRec = r;
+      else if (r.chart_type === "rising") risingRec = r;
+    });
+
+    chartBodyEl.innerHTML =
+      '<div class="chart-meta-line">榜单日期 ' + chartEsc(date) + " · " +
+        chartEsc(platform) + " 总榜 / 飙升榜各取前十</div>" +
+      '<div class="subchart-grid">' +
+        buildChartBlock(totalRec, platform, "total", date) +
+        buildChartBlock(risingRec, platform, "rising", date) +
+      "</div>";
+
+    if (chartDateInput) {
+      chartDateInput.min = dates[dates.length - 1] || "";
+      chartDateInput.max = dates[0] || "";
+      chartDateInput.value = date;
+    }
+    if (chartDateHint) {
+      chartDateHint.textContent = "近七天可查：" + dates.join("、");
+    }
+  }
+
+  function ensureCharts() {
+    if (chartLoaded || chartLoading) return;
+    chartLoading = true;
+    if (chartBodyEl) {
+      chartBodyEl.innerHTML = '<div class="topic-empty">正在加载榜单…</div>';
+    }
+    fetchJSON("data/charts.json")
+      .then(function (d) {
+        chartState.rows = (d && d.rows) || [];
+        chartLoaded = true;
+        chartLoading = false;
+        var ps = platformsOf(chartState.rows);
+        if (ps.indexOf(chartState.platform) === -1 && ps.length) chartState.platform = ps[0];
+        if (navCountCharts) navCountCharts.textContent = ps.length || "0";
+        renderChartTabs();
+        renderChartTable();
+      })
+      .catch(function () {
+        chartLoading = false;
+        if (chartBodyEl) {
+          chartBodyEl.innerHTML = '<div class="topic-empty"><strong>榜单读取失败</strong>' +
+            "请确认 data/charts.json 存在，或稍后重试。</div>";
+        }
+      });
+  }
+
+  if (chartTabsEl) {
+    chartTabsEl.addEventListener("click", function (e) {
+      var t = e.target;
+      while (t && t !== chartTabsEl && !(t.getAttribute && t.getAttribute("data-platform-tab"))) {
+        t = t.parentNode;
+      }
+      if (!t || t === chartTabsEl) return;
+      var key = t.getAttribute("data-platform-tab");
+      if (!key || key === chartState.platform) return;
+      chartState.platform = key;
+      renderChartTabs();
+      renderChartTable();
+    });
+  }
+
+  if (chartDateInput) {
+    chartDateInput.addEventListener("change", function () {
+      chartState.date = this.value || null;
+      renderChartTable();
+    });
+  }
+
+  if (chartBodyEl) {
+    chartBodyEl.addEventListener("click", function (e) {
+      var t = e.target;
+      while (t && t !== chartBodyEl && !(t.getAttribute && t.getAttribute("data-chart-play"))) {
+        t = t.parentNode;
+      }
+      if (!t || t === chartBodyEl) return;
+      e.preventDefault();
+      openChartPreview(t);
+    });
+  }
+
+  /** 榜单内试听：汽水/抖音直链先转 blob 绕防盗链，其他平台直连并在失败时兜底提示 */
+  function openChartPreview(btn) {
+    if (!previewEl) return;
+    var title = btn.getAttribute("data-title") || "";
+    var artist = btn.getAttribute("data-artist") || "";
+    var platform = btn.getAttribute("data-platform") || "";
+    var audioUrl = btn.getAttribute("data-audio") || "";
+    var playUrl = btn.getAttribute("data-url") || "";
+
+    releaseAudio();
+    var token = previewToken;
+    if (previewTitle) previewTitle.textContent = title;
+    if (previewArtist) previewArtist.textContent = (artist ? artist + " · " : "") + platform;
+    if (previewTip) previewTip.hidden = true;
+
+    function fail(msg) {
+      if (token !== previewToken || !previewTip) return;
+      previewTip.textContent = msg;
+      previewTip.hidden = false;
+    }
+
+    function attach(src) {
+      var audio = document.createElement("audio");
+      audio.controls = true;
+      audio.preload = "auto";
+      audio.setAttribute("referrerpolicy", "no-referrer");
+      audio.src = src;
+      audio.addEventListener("error", function () {
+        fail("该歌曲不支持站内试听，可点下方按钮前往" + (platform || "平台") + "收听。");
+      });
+      if (previewPlayer) previewPlayer.appendChild(audio);
+      var p = audio.play();
+      if (p && typeof p.catch === "function") p.catch(function () { /* 被拦就等用户点 */ });
+    }
+
+    if (!audioUrl) {
+      fail("该歌曲暂无可播放源，可点下方按钮前往" + (platform || "平台") + "收听。");
+    } else if (/douyinvod\.com|douyinstatic\.com/.test(audioUrl) && typeof fetch === "function") {
+      // 抖音系 CDN 有 Referer 防盗链：无来源抓取后转 blob
+      if (previewTip) { previewTip.textContent = "正在加载试听…"; previewTip.hidden = false; }
+      fetch(audioUrl, { referrerPolicy: "no-referrer" })
+        .then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.blob();
+        })
+        .then(function (blob) {
+          if (token !== previewToken) return;
+          chartPreviewUrl = URL.createObjectURL(blob);
+          if (previewTip) previewTip.hidden = true;
+          attach(chartPreviewUrl);
+        })
+        .catch(function () {
+          fail("试听加载失败，可点下方按钮前往" + (platform || "平台") + "收听。");
+        });
+    } else {
+      attach(audioUrl);
+    }
+
+    if (previewLink) {
+      previewLink.href = playUrl || "#";
+      previewLink.textContent = playUrl
+        ? "前往" + (platform || "平台") + "收听 ↗"
+        : "去平台搜索这首歌 ↗";
+    }
+    previewEl.hidden = false;
+    document.body.style.overflow = "hidden";
+    if (previewClose) previewClose.focus();
+  }
+
   /* ==================== 页签切换 ==================== */
 
   function switchTopTab(name) {
@@ -339,6 +630,8 @@
     Array.prototype.forEach.call(document.querySelectorAll("[data-picks-panel]"), function (p) {
       p.hidden = p.getAttribute("data-picks-panel") !== name;
     });
+    // 榜单体积 36KB，首次切到该页签才拉，不拖慢首屏
+    if (name === "charts") ensureCharts();
   }
 
   function switchTopicRange(name) {
@@ -451,4 +744,9 @@
   }
 
   load();
+
+  // 支持 #charts 直达榜单页签（分享链接时可以定位到具体视图）
+  if ((location.hash || "").replace("#", "") === "charts") {
+    switchTopTab("charts");
+  }
 })();

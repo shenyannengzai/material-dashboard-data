@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>汽水创意数据看板 · 选歌灵感</title>
-  <link rel="stylesheet" href="css/style.css?v=43">
+  <link rel="stylesheet" href="css/style.css?v=44">
   <style>
     /* ================= 顶部页签导航（页面第一屏最上方） ================= */
     .picks-topnav {
@@ -176,6 +176,85 @@
       padding:8px 14px; border-radius:9px; background:var(--primary); color:#fff;
       font-size:13px; text-decoration:none; }
     .song-preview-link:hover { filter:brightness(1.06); }
+
+    /* ================= 五平台榜单（还原原音乐榜单页） ================= */
+    .chart-toolbar {
+      display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+      margin:0 0 14px; padding:10px 12px;
+      border:1px solid var(--border); border-radius:10px; background:var(--surface-soft,#f8fafc);
+    }
+    .chart-date-wrap { display:flex; align-items:center; gap:9px; }
+    .chart-date-label { font-size:12.5px; font-weight:600; color:var(--text-soft); white-space:nowrap; }
+    .chart-date-input {
+      height:32px; padding:0 9px; font-family:inherit; font-size:12.5px;
+      border:1px solid var(--border); border-radius:7px; background:#fff; color:var(--text);
+    }
+    .chart-date-hint {
+      font-size:12px; color:var(--muted);
+      overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+      flex:1 1 200px; min-width:0;
+    }
+
+    .platform-tabs { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 16px; }
+    .platform-tabs .tab {
+      padding:6px 13px; border:1px solid var(--border); border-radius:8px;
+      background:#fff; color:var(--text-soft); font-family:inherit;
+      font-size:12.5px; font-weight:600; cursor:pointer;
+      transition:background .15s, color .15s, border-color .15s;
+    }
+    .platform-tabs .tab:hover { border-color:#bfdbfe; color:var(--primary); }
+    .platform-tabs .tab.tab-active {
+      background:var(--primary); border-color:var(--primary); color:#fff;
+    }
+
+    .chart-meta-line {
+      margin:0 0 12px; font-size:12.5px; color:var(--text-soft);
+    }
+    .subchart-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start; }
+    @media (max-width:1100px) { .subchart-grid { grid-template-columns:1fr; } }
+    .subchart {
+      border:1px solid var(--border); border-radius:11px; background:#fff; overflow:hidden;
+    }
+    .subchart-head {
+      display:flex; align-items:center; justify-content:space-between; gap:10px;
+      padding:11px 14px; border-bottom:1px solid var(--border); background:var(--surface-soft,#f8fafc);
+    }
+    .subchart-title {
+      display:inline-flex; align-items:center; gap:7px;
+      font-size:13px; font-weight:700; color:var(--text);
+    }
+    .subchart-dot { width:9px; height:9px; border-radius:3px; flex-shrink:0; }
+    .subchart-meta { font-size:11.5px; color:var(--muted); white-space:nowrap; }
+
+    /* 歌名按钮：整行可点，视觉上像链接而不是按钮 */
+    .song-name-btn {
+      padding:0; border:0; background:none;
+      font-family:inherit; font-size:13px; color:var(--text);
+      text-align:left; cursor:pointer; line-height:1.5;
+      transition:color .15s;
+    }
+    .song-name-btn:hover { color:var(--primary); text-decoration:underline; }
+    .song-name-btn:focus-visible { outline:2px solid var(--primary); outline-offset:2px; border-radius:3px; }
+
+    .subchart .data-table { width:100%; border-collapse:collapse; font-size:12.5px; }
+    .subchart .data-table thead th {
+      text-align:left; padding:9px 12px; background:#fbfcfe;
+      color:var(--text-soft); font-weight:600; font-size:11.5px;
+      white-space:nowrap; border-bottom:1px solid #eef1f6;
+    }
+    .subchart .data-table tbody td { padding:9px 12px; border-bottom:1px solid #f2f5f9; vertical-align:middle; }
+    .subchart .data-table tbody tr:last-child td { border-bottom:0; }
+    .subchart .data-table tbody tr:hover { background:#f8faff; }
+    .subchart .rank-cell { width:52px; }
+    .subchart .rank {
+      display:inline-flex; align-items:center; justify-content:center;
+      min-width:22px; height:22px; padding:0 5px; border-radius:6px;
+      background:#f1f5f9; color:var(--text-soft);
+      font-size:11.5px; font-weight:700; font-variant-numeric:tabular-nums;
+    }
+    .subchart .rank-1 { background:#fee2e2; color:#dc2626; }
+    .subchart .rank-2 { background:#ffedd5; color:#ea580c; }
+    .subchart .rank-3 { background:#fef3c7; color:#d97706; }
 
     @media (max-width:720px) {
       .picks-topnav { flex-wrap:wrap; }
@@ -354,6 +433,10 @@
             热点追踪
             <span class="picks-nav-count" id="navCountTopics">—</span>
           </button>
+          <button class="picks-nav-btn" type="button" data-picks-tab="charts" role="tab" aria-selected="false">
+            五平台榜单
+            <span class="picks-nav-count" id="navCountCharts">5</span>
+          </button>
         </nav>
 
         <!-- ② 今日首选 5 首（可试听） -->
@@ -390,7 +473,26 @@
           </div>
         </section>
 
-        <!-- ⑤ 说明 -->
+        <!-- ⑤ 五平台榜单（还原原「音乐榜单」页完整功能：日期筛选 + 双榜并排 + 站内试听） -->
+        <section class="module-slot" data-picks-panel="charts" hidden>
+          <div class="card">
+            <div class="card-body">
+              <div class="chart-toolbar">
+                <div class="chart-date-wrap">
+                  <span class="chart-date-label">榜单日期</span>
+                  <input id="chartDateSelect" class="input chart-date-input" type="date" aria-label="选择榜单日期">
+                </div>
+                <span class="chart-date-hint" id="chartDateHint">近七天可查</span>
+              </div>
+              <div id="platformTabs" class="tabs platform-tabs" role="tablist" aria-label="榜单平台"></div>
+              <div id="chartBody">
+                <div class="topic-empty">正在加载榜单…</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ⑥ 说明 -->
         <section class="module-slot">
           <div class="card rule-card">
             <div class="card-body">
@@ -408,7 +510,7 @@
                 <span>同时上<b>热歌榜与新歌榜</b>的歌额外加分（大盘热 + 新品期）</span>
                 <span>今日首选 <b>5 首</b>可直接点「试听」在页面内播放</span>
                 <span><b>近一周热点</b>由每日抓取累积而成，跨天连挂的话题比单日爆款更值得押</span>
-                <span>完整<b>五平台榜单</b>见「创意洞察 · 非金币洞察」页</span>
+                <span><b>五平台榜单</b>在本页「五平台榜单」页签：可切平台、选日期、点歌名试听</span>
                 <span>点击热点卡片直达<b>抖音原热点页</b></span>
               </div>
               <p class="rule-foot" id="pickRuleExample">—</p>
@@ -449,6 +551,6 @@
   <script src="js/date-picker.js?v=11"></script>
   <script src="js/share.js?v=15"></script>
   <script src="js/auto-publish.js?v=12"></script>
-  <script src="js/song-picks.js?v=3"></script>
+  <script src="js/song-picks.js?v=5"></script>
 </body>
 </html>
