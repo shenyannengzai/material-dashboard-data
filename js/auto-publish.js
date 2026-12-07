@@ -28,6 +28,18 @@ window.AutoPublish = (function () {
   var API_DATA = "https://api.github.com/repos/" + REPO + "/contents/" + PATH_DATA;
   var API_META = "https://api.github.com/repos/" + REPO + "/contents/" + PATH_META;
   var SNAP_API_CACHE = "wb_snap_api_cache_v1";
+  /* 跨源取令牌的中转地址。
+   *
+   * 为什么要它：localStorage 按源隔离。管理员在 A 地址贴过令牌，
+   * 换到 B 地址打开（本地预览端口变了、走 app 卡片地址、走自定义域名…）
+   * 就读不到，于是每次都要重贴 —— 这正是用户抱怨的「很繁琐」。
+   *
+   * 做法：令牌**只**保存在 https://shenyannengzai.github.io 这一个源下（写入端），
+   * 其他源向它发 postMessage 索取。写入端校验请求方 origins 白名单后回传。
+   * 令牌不落进代码、不写进仓库，仓库是 public 的，硬编码等于公开泄露。
+   */
+  var VAULT_ORIGIN = "https://shenyannengzai.github.io";
+  var RELAY_TOKEN_KEY = "wb_gh_token_relay_v1";   // 从 vault 取回后在本源暂存
   var DEBOUNCE_MS = 6000;   // 连续导入多次只推一次
 
   var timer = null;
@@ -43,10 +55,12 @@ window.AutoPublish = (function () {
   }
 
   function getToken() {
-    // 兼用别的入口存下的令牌，避免管理员在不同页面重复粘贴两次
+    // 兼用别的入口存下的令牌，避免管理员在不同页面重复粘贴两次；
+    // 也认「从 vault 自动取回」的暂存令牌，这样换地址打开也能直接推。
     try {
       return localStorage.getItem(TOKEN_KEY)
         || localStorage.getItem("wb_publish_token_v1")
+        || localStorage.getItem(RELAY_TOKEN_KEY)
         || "";
     } catch (e) { return ""; }
   }
@@ -54,6 +68,102 @@ window.AutoPublish = (function () {
   function isAdmin() {
     var g = readLS(GRANT_KEY);
     return Boolean(g && g.role === "admin");
+  }
+
+  /* ---------------------------------------------------------------- 令牌中转
+   *
+   * 问题：localStorage 按源隔离。管理员在 A 地址贴过令牌，换 B 地址打开就读不到，
+   *      每次都要重贴。用户反馈「很繁琐」，要求直接能推。
+   *
+   * 方案：单向令牌库（vault）。
+   *   - 写入端固定为 VAULT_ORIGIN（令牌真正落盘的唯一位置）
+   *   - 其他源用 postMessage 向 vault iframe 索取，vault 校验请求方源后回传
+   *   - 取回的令牌存进本源 localStorage，下次不用再取
+   *
+   * 安全边界：
+   *   - 令牌不写进任何代码或仓库（仓库是 public，硬编码＝公开泄露 + 可被删库）
+   *   - vault 只回给 VAULT_ALLOW 白名单里的源
+   *   - 只有管理员页面才会发起索取（isAdmin 已在前置判断）
+   *   - 拿不到就退回原来的手动粘贴，不会卡住流程
+   */
+  var VAULT_ALLOW = [
+    "https://shenyannengzai.github.io",
+    "https://material-dashboard-97048.app.workbuddy.host",
+    "http://127.0.0.1:8902",
+    "http://localhost:8902",
+  ];
+  var RELAY_IFRAME_ID = "ap-token-vault-frame";
+
+  /** 本源是 vault 时：应答别人的索取请求 */
+  function serveAsVault() {
+    if (currentOrigin() !== VAULT_ORIGIN) return;
+    window.addEventListener("message", function (ev) {
+      var d = ev.data;
+      if (!d || d.type !== "wb-token-request") return;
+      // 只回给白名单里的源，避免任意页面把令牌读走
+      if (VAULT_ALLOW.indexOf(String(ev.origin || "")) === -1) return;
+      var token = "";
+      try {
+        token = localStorage.getItem(TOKEN_KEY) || localStorage.getItem("wb_publish_token_v1") || "";
+      } catch (e) { /* 忽略 */ }
+      if (!token) return;
+      try {
+        ev.source.postMessage({ type: "wb-token-response", token: token }, ev.origin);
+      } catch (e) { /* 忽略 */ }
+    });
+  }
+
+  /** 本源不是 vault 时：向 vault 索取令牌，成功则暂存到本源 */
+  function requestTokenFromVault() {
+    return new Promise(function (resolve) {
+      if (currentOrigin() === VAULT_ORIGIN) { resolve(""); return; }
+      // 本源已暂存过，直接用
+      var cached = "";
+      try { cached = localStorage.getItem(RELAY_TOKEN_KEY) || ""; } catch (e) { cached = ""; }
+      if (cached) { resolve(cached); return; }
+
+      var settled = false;
+      var finish = function (val) {
+        if (settled) return;
+        settled = true;
+        if (val) {
+          try { localStorage.setItem(RELAY_TOKEN_KEY, val); } catch (e) { /* 忽略 */ }
+        }
+        resolve(val || "");
+      };
+
+      var onMsg = function (ev) {
+        if (ev.origin !== VAULT_ORIGIN) return;
+        var d = ev.data;
+        if (d && d.type === "wb-token-response" && d.token) {
+          window.removeEventListener("message", onMsg);
+          finish(String(d.token));
+        }
+      };
+      window.addEventListener("message", onMsg);
+
+      // 载入 vault 页面到隐藏 iframe，它加载后会 serveAsVault()
+      var frame = document.getElementById(RELAY_IFRAME_ID);
+      if (!frame) {
+        frame = document.createElement("iframe");
+        frame.id = RELAY_IFRAME_ID;
+        frame.setAttribute("style", "position:absolute;width:0;height:0;border:0;visibility:hidden");
+        frame.src = VAULT_ORIGIN + "/index.html?vault=1";
+        document.body.appendChild(frame);
+      }
+      frame.addEventListener("load", function () {
+        try {
+          frame.contentWindow.postMessage({ type: "wb-token-request" }, VAULT_ORIGIN);
+        } catch (e) { /* 忽略 */ }
+      });
+
+      // 2.5 秒拿不到就放弃，退回手动粘贴，不让流程卡死
+      setTimeout(function () {
+        if (settled) return;
+        window.removeEventListener("message", onMsg);
+        finish("");
+      }, 2500);
+    });
   }
 
   function enabled() {
@@ -199,10 +309,27 @@ window.AutoPublish = (function () {
     return arr.length + " 天（最新 " + tail.join("、") + "）";
   }
 
+  /* 当前页面地址的「源」。
+   *
+   * 为什么要把这个显示给用户：
+   * localStorage 是**按源隔离**的 —— 同一个浏览器里
+   *   https://shenyannengzai.github.io
+   *   https://material-dashboard-xxxxx.app.workbuddy.host
+   *   http://127.0.0.1:8902
+   * 是三个互不相通的存储空间。令牌只贴在其中一个源下面，
+   * 从另一个地址打开页面就读不到，于是横幅再次要求粘贴。
+   * 用户看到的是「我又要贴一次」，实际是打开了不同地址。
+   * 把源摆出来，才能一眼看出「这次是在哪个地址上没令牌」。 */
+  function currentOrigin() {
+    try {
+      return String(window.location.origin || "");
+    } catch (e) { return ""; }
+  }
+
   function showTokenBanner(force) {
     // force=true：即使已存令牌也要弹（用于「立即上线」结果面板）
     if (!isAdmin()) return;                                   // 访客永远看不到
-    if (!force && getToken()) return;                          // 已配置则不打扰
+    if (!force && (getToken() || localStorage.getItem(RELAY_TOKEN_KEY))) return;  // 本机已有可用凭证则不打扰
     if (typeof document === "undefined" || !document.body) return;
     if (document.getElementById(BANNER_ID)) return;   // 已存在，不重复插
 
@@ -237,6 +364,16 @@ window.AutoPublish = (function () {
       " ｜ 双周 " + fmtDates(inv.biweekly) +
       (hasToken ? "。点下方按钮把本机数据推到远端。" : "。粘贴一次 GitHub 令牌即可推上线，之后导入会自动推送。");
     box.appendChild(desc);
+
+    // 没令牌时把当前源显示出来：令牌按源隔离，换地址打开就会「又要贴一次」
+    if (!hasToken && currentOrigin()) {
+      var originLine = document.createElement("div");
+      originLine.setAttribute("data-origin-line", "1");
+      originLine.setAttribute("style", "margin:-4px 0 10px;font-size:11px;opacity:.75");
+      originLine.textContent = "当前地址：" + currentOrigin() +
+        "（令牌按地址隔离，正在尝试自动取用本机已保存的凭证）";
+      box.appendChild(originLine);
+    }
 
     var row = document.createElement("div");
     row.setAttribute("style", "display:flex;gap:8px;align-items:center;flex-wrap:wrap");
@@ -364,6 +501,27 @@ window.AutoPublish = (function () {
     if (!hasToken) setTimeout(function () { try { input.focus(); } catch (e) {} }, 60);
     // 结果模式下直接开推，省一次点击
     if (hasToken && force) setTimeout(doPush, 120);
+
+    /* 没有令牌时先试着从 vault 自动取，取到就直接推，不让人再粘贴一次。
+     * 取不到（vault 没开过 / 不在白名单 / 超时）才把输入框留在那兜底。 */
+    if (!hasToken) {
+      say("正在检查本机是否已保存凭证…");
+      requestTokenFromVault().then(function (tok) {
+        if (!tok) {
+          say("令牌只保存在这台电脑的浏览器里，不会写进页面或仓库。");
+          try { input.focus(); } catch (e) { /* 忽略 */ }
+          return;
+        }
+        hasToken = true;
+        input.setAttribute("style", input.getAttribute("style") + ";display:none");
+        desc.textContent = "本机当前有：日耗 " + fmtDates(inv.daily) +
+          " ｜ 新过审 " + fmtDates(inv.review) +
+          " ｜ 双周 " + fmtDates(inv.biweekly) + "。已取到本机凭证，正在推送到远端。";
+        var originLine = box.querySelector("[data-origin-line]");
+        if (originLine && originLine.parentNode) originLine.parentNode.removeChild(originLine);
+        doPush();
+      });
+    }
   }
 
   /** 校验令牌能否真正写入数据仓库，通过才落盘，避免存一个无效值还当成功。 */
@@ -648,6 +806,10 @@ window.AutoPublish = (function () {
     if (window.MRStore && typeof window.MRStore.setChangeHandler === "function") window.MRStore.setChangeHandler(h);
     if (window.BWStore && typeof window.BWStore.setChangeHandler === "function") window.BWStore.setChangeHandler(h);
 
+    // 本源若是 vault（发布站），要能应答其他源的令牌索取请求。
+    // 不是 vault 的源这一步自己会 return，无副作用。
+    serveAsVault();
+
     // 加载即自检：之前导入的数据早就躺在本机了，不会再有「导入」这个动作来触发提示，
     // 所以必须一进页面就判断「本机有数据、却没有凭证」，否则问题依然不可见。
     // 延迟一点，等各页 Store 初始化完、导航渲染完，避免横幅压住首屏内容。
@@ -663,7 +825,8 @@ window.AutoPublish = (function () {
     } catch (e) { /* 忽略 */ }
   }
 
-  /** 首次进入即检查：管理员 + 无凭证 + 本机确有数据 → 弹凭证横幅。 */
+  /** 首次进入即检查：管理员 + 无凭证 + 本机确有数据 → 弹凭证横幅。
+   *  已从 vault 取到令牌的机器 getToken() 有值，不会进横幅。 */
   function autoCheck() {
     if (!isAdmin() || getToken()) return;
     var hasData = false;
@@ -693,6 +856,9 @@ window.AutoPublish = (function () {
     schedule: schedule,
     flush: flush,
     status: status,
-    buildSnapshot: buildSnapshot
+    buildSnapshot: buildSnapshot,
+    // 供测试与「手动催一次上线」的入口调用
+    showTokenBanner: showTokenBanner,
+    requestTokenFromVault: requestTokenFromVault
   };
 })();
