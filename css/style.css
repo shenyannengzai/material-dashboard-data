@@ -706,6 +706,19 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .empty-state { padding: 48px 20px; text-align: center; color: var(--muted); font-size: 13px; }
 .empty-state strong { display: block; color: var(--text); font-size: 15px; margin-bottom: 6px; }
 
+/* 榜单行内「试听」按钮：不换行、不被列宽压成竖排 */
+.song-play-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 24px; padding: 0 9px;
+  border: 1px solid #c7d7ee; border-radius: 6px;
+  background: #f4f8fe; color: var(--primary);
+  font-size: 12px; font-weight: 600; line-height: 1;
+  white-space: nowrap; word-break: keep-all;
+  cursor: pointer; transition: background .15s, border-color .15s;
+}
+.song-play-btn:hover { background: #e6f0fd; border-color: #9dbde8; }
+.song-play-btn:active { background: #d9e8fb; }
+
 /* TOP10 骨架：快照未落地时占位，避免先显示残缺的种子数据再跳变 */
 .top10-skeleton { padding: 18px 20px 22px; }
 .top10-skeleton-bar {

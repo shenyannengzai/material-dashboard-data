@@ -655,7 +655,7 @@
     var color = COLORS[row.platform] || "var(--primary)";
     var table = songs.length
       ? '<table class="data-table"><thead><tr><th style="width:42px">#</th><th>歌曲</th>' +
-        '<th>歌手</th><th style="width:60px"></th></tr></thead><tbody>' +
+        '<th>歌手</th><th style="width:80px"></th></tr></thead><tbody>' +
         songs.map(function (s) { return rowHtml(s, row.platform); }).join("") +
         "</tbody></table>"
       : '<div class="topic-empty">该榜单本轮未返回数据</div>';
