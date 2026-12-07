@@ -17,9 +17,16 @@ window.AutoPublish = (function () {
 
   var REPO = "shenyannengzai/material-dashboard-data";
   var PATH = "snap.js";
+  // 页面实际读 data/snap.js（snapshot.js 的 BASE="data/"），根目录那份是历史遗留。
+  // 早先只写根目录，导致「页面里补充的数据推上去了却看不到」——
+  // 提交记录显示成功，但页面读的是另一个文件。两处必须同时写。
+  var PATH_DATA = "data/snap.js";
+  var PATH_META = "data/meta.json";
   var TOKEN_KEY = "wb_gh_token_v1";
   var GRANT_KEY = "wb_access_grant_v1";
   var API = "https://api.github.com/repos/" + REPO + "/contents/" + PATH;
+  var API_DATA = "https://api.github.com/repos/" + REPO + "/contents/" + PATH_DATA;
+  var API_META = "https://api.github.com/repos/" + REPO + "/contents/" + PATH_META;
   var SNAP_API_CACHE = "wb_snap_api_cache_v1";
   var DEBOUNCE_MS = 6000;   // 连续导入多次只推一次
 
@@ -400,6 +407,58 @@ window.AutoPublish = (function () {
     return max;
   }
 
+  /** 写入某个路径（自动先取 sha，文件不存在则新建） */
+  function putAtPath(apiUrl, text, message) {
+    return gh("GET", apiUrl + "?ref=main")
+      .then(function (res) {
+        if (res.status === 404) return { sha: null };
+        if (!res.ok) return { sha: null };
+        return res.json().then(function (f) { return { sha: f && f.sha }; });
+      })
+      .catch(function () { return { sha: null }; })
+      .then(function (info) {
+        var body = {
+          message: message,
+          content: b64encodeUtf8(text),
+          branch: "main",
+        };
+        if (info.sha) body.sha = info.sha;
+        return gh("PUT", apiUrl, body).then(function (res2) {
+          return res2.ok ? { ok: true } : null;
+        });
+      });
+  }
+
+  /**
+   * 更新 data/meta.json 的 version。
+   *
+   * 这一步不能省：snapshot.js 用 meta.version 作为缓存键，
+   * version 不变的话浏览器会一直用旧的 data/snap.js，
+   * 即使文件内容已经换了 —— 表现就是「推上去了但页面没变」。
+   */
+  function bumpMeta(data) {
+    var now = new Date();
+    var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+    var ver = String(now.getUTCFullYear()) + pad(now.getUTCMonth() + 1) + pad(now.getUTCDate()) +
+      pad(now.getUTCHours()) + pad(now.getUTCMinutes()) + pad(now.getUTCSeconds());
+    var meta = {
+      version: ver,
+      generated_at: data.generated_at,
+      source: "dashboard",
+      detail: "full",
+      remote: "",
+      counts: {
+        daily_dates: Object.keys(data.daily || {}).length,
+        review_dates: Object.keys(data.review || {}).length,
+        biweekly_periods: Object.keys(data.biweekly || {}).length,
+        rules: (data.rules || []).length,
+        charts: (data.charts || []).length,
+      },
+    };
+    return putAtPath(API_META, JSON.stringify(meta, null, 2) + "\n", "更新快照版本号 " + ver)
+      .catch(function () { return null; });
+  }
+
   function pushOnce() {
     if (!enabled()) return Promise.resolve({ ok: false, reason: "not-admin" });
     running = true;
@@ -495,10 +554,22 @@ window.AutoPublish = (function () {
             branch: "main"
           };
           if (file && file.sha) body.sha = file.sha;
-          return gh("PUT", API, body).then(function (res2) {
-            if (!res2.ok) throw new Error("提交失败（HTTP " + res2.status + "）");
-            return { ok: true, pushed: true, data: data };
-          });
+
+          // 先写根目录 snap.js（兼容历史），再写页面真正读取的 data/snap.js，
+          // 最后更新 data/meta.json 的 version —— 没有 version 变化，
+          // 前端会一直用缓存的旧文件，等于没更新。
+          return gh("PUT", API, body)
+            .then(function (res2) {
+              if (!res2.ok) throw new Error("提交失败（HTTP " + res2.status + "）");
+              return putAtPath(API_DATA, payload, body.message);
+            })
+            .then(function (r2) {
+              if (!r2) throw new Error("data/snap.js 写入失败");
+              return bumpMeta(data);
+            })
+            .then(function () {
+              return { ok: true, pushed: true, data: data };
+            });
         });
       })
       .then(function (result) {
