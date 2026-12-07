@@ -378,12 +378,50 @@
 
   /* ==================== 载入 ==================== */
 
+  /**
+   * 带超时与重试的 JSON 拉取。
+   *
+   * 为什么需要：站点在 GitHub Pages 上，冷缓存时 TTFB 实测能从 0.4s 抖到 9s+
+   * （CDN 边缘未预热）。单次 fetch 没有超时，用户会对着「正在加载」干等十几秒。
+   * 这里给 6s 超时、最多 3 次；首次超时后 Pages 边缘通常已经热了，重试基本立刻返回。
+   */
+  function fetchJSON(url, tries, timeout) {
+    tries = tries || 3;
+    timeout = timeout || 6000;
+
+    function once(n) {
+      return new Promise(function (resolve, reject) {
+        var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, timeout);
+        var sep = url.indexOf("?") < 0 ? "?" : "&";
+
+        fetch(url + sep + "_t=" + Date.now() + "&_r=" + n, {
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: ctrl ? ctrl.signal : undefined,
+        })
+          .then(function (r) {
+            clearTimeout(timer);
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return r.json();
+          })
+          .then(resolve)
+          .catch(function (err) {
+            clearTimeout(timer);
+            reject(err);
+          });
+      }).catch(function (err) {
+        if (n + 1 >= tries) throw err;
+        if (leadLine && n === 0) leadLine.textContent = "线路有点慢，正在重试…";
+        return new Promise(function (r) { setTimeout(r, 400); }).then(function () { return once(n + 1); });
+      });
+    }
+
+    return once(0);
+  }
+
   function load() {
-    fetch("data/hot-topics.json?_t=" + Date.now(), { cache: "no-store", credentials: "same-origin" })
-      .then(function (r) {
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        return r.json();
-      })
+    fetchJSON("data/hot-topics.json")
       .then(function (data) {
         DATA = data;
         renderPicks(data);

@@ -672,8 +672,51 @@
     openSongPreview(t);
   });
 
-  fetch("data/charts.json?_t=" + Date.now(), { cache: "no-store", credentials: "same-origin" })
-    .then(function (r) { return r.ok ? r.json() : null; })
+  /**
+   * 带超时与重试的 JSON 拉取。
+   *
+   * 站点在 GitHub Pages 上，冷缓存时 TTFB 实测能从 0.4s 抖到 9s+（边缘未预热），
+   * 单次 fetch 没超时会让「正在加载榜单…」卡十几秒。给 6s 超时、最多 3 次：
+   * 首次超时后边缘通常已热，重试基本立刻返回。
+   */
+  function fetchJSON(url, tries, timeout) {
+    tries = tries || 3;
+    timeout = timeout || 6000;
+
+    function once(n) {
+      return new Promise(function (resolve, reject) {
+        var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, timeout);
+        var sep = url.indexOf("?") < 0 ? "?" : "&";
+
+        fetch(url + sep + "_t=" + Date.now() + "&_r=" + n, {
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: ctrl ? ctrl.signal : undefined,
+        })
+          .then(function (r) {
+            clearTimeout(timer);
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return r.json();
+          })
+          .then(resolve)
+          .catch(function (err) {
+            clearTimeout(timer);
+            reject(err);
+          });
+      }).catch(function (err) {
+        if (n + 1 >= tries) throw err;
+        if (n === 0) {
+          chartsBody.innerHTML = '<div class="topic-empty">线路有点慢，正在重试…</div>';
+        }
+        return new Promise(function (r) { setTimeout(r, 400); }).then(function () { return once(n + 1); });
+      });
+    }
+
+    return once(0);
+  }
+
+  fetchJSON("data/charts.json")
     .then(function (d) {
       CHARTS = d;
       var rows = (d && d.rows) || [];
