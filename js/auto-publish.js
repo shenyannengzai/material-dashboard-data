@@ -260,9 +260,19 @@ window.AutoPublish = (function () {
     if (typeof window.__onAutoPublishStatus === "function") {
       try { window.__onAutoPublishStatus({ kind: kind, message: message || "" }); } catch (e) { /* 忽略 */ }
     }
-    // 无凭证告警同时走横幅：状态徽标经常被页面其他状态覆盖掉，
-    // 而「数据没上线」是必须被看到的，不能只靠一个可能一闪而过的徽标。
-    if (kind === "nopublish") showTokenBanner();
+    /* 2026-12-08 按用户要求关掉自动弹出的令牌框。
+     *
+     * 原先 kind === "nopublish" 会调 showTokenBanner()，导致每次进页面
+     * （以及每次改数据）只要本机没存令牌就弹一个要粘贴 ghp_ 的框。
+     * 实测这个弹窗纯属打扰：
+     *   1. 数据本来就有服务端链路在推（scripts/daily_insight_update.py → push_snapshot），
+     *      每天 9:00 自动上线，浏览器端不是必需环节；
+     *   2. 令牌按「源」隔离，换端口/换地址/清缓存都会丢，于是「每次改动都弹」；
+     *   3. 它挡住了页面内容，而它提示的事（分享链接没更新）在徽标上已有体现。
+     *
+     * 现在只走状态回调（右上角徽标），不再弹任何需要输入令牌的浮层。
+     * 需要手动催一次上线时，仍可用 URL ?push=1 主动调出（那是显式操作，不是打扰）。
+     */
   }
 
   /* ---------------------------------------------------------------- 凭证横幅
@@ -828,13 +838,20 @@ window.AutoPublish = (function () {
     hydrateTokenFromCookie();
     mirrorTokenToCookie();
 
-    // 加载即自检：之前导入的数据早就躺在本机了，不会再有「导入」这个动作来触发提示，
-    // 所以必须一进页面就判断「本机有数据、却没有凭证」，否则问题依然不可见。
-    // 延迟一点，等各页 Store 初始化完、导航渲染完，避免横幅压住首屏内容。
-    setTimeout(autoCheck, 1200);
+    /* 进页面不再自检弹窗（2026-12-08 用户要求）。
+     *
+     * 原来这里会 setTimeout(autoCheck, 1200)：只要是管理员、本机有数据、
+     * 且浏览器里没存令牌，就弹一个要粘贴 ghp_ 的浮层。因为令牌按「源」隔离，
+     * 换端口/换地址/清缓存都会丢，实际表现就是「每次改动都弹」。
+     *
+     * 关掉的理由：数据上线本来由服务端定时链路保证（每天 9:00 推一次），
+     * 浏览器端只负责「页面上临时补充的数据」这一种情况，不值得每次都打断人。
+     * 需要时用 ?push=1 显式唤起即可。
+     */
+    // setTimeout(autoCheck, 1200);   // 已停用：不再自动弹令牌浮层
 
     // URL 手动触发：任何页面加 ?push=1 即可强制推一次并看到结果。
-    // 令牌存好之后横幅不会再自动弹出，没有这个入口就没有任何办法手动催一次上线。
+    // 这是唯一的横幅入口，属于显式操作，不算打扰。
     try {
       var q = String(window.location.search || "");
       if (/[?&]push=1\b/.test(q) || /[?&]push=true\b/.test(q)) {
@@ -843,8 +860,11 @@ window.AutoPublish = (function () {
     } catch (e) { /* 忽略 */ }
   }
 
-  /** 首次进入即检查：管理员 + 无凭证 + 本机确有数据 → 弹凭证横幅。
-   *  已从 vault 取到令牌的机器 getToken() 有值，不会进横幅。 */
+  /** 管理员 + 无凭证 + 本机确有数据 → 弹凭证横幅。
+   *
+   *  2026-12-08 起**不再自动调用**（原先在 install() 里 setTimeout 1200ms 触发）。
+   *  保留此函数仅为兼容：外部若显式调用仍可按需弹一次，但页面加载流程不会碰它。
+   *  已从 vault 取到令牌的机器 getToken() 有值，本来也不会弹。 */
   function autoCheck() {
     if (!isAdmin() || getToken()) return;
     var hasData = false;

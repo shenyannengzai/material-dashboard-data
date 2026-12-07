@@ -155,9 +155,14 @@ window.Cloud = (function () {
       var st1 = snapStatus();
       setStatus(st1.kind, info.message || "自动上线失败", false);
     } else if (info.kind === "nopublish") {
-      // 本机没配发布凭证：数据只落在本地，分享链接不会变。
-      // 这是最容易被忽略的情况（表现为"本地有数据、别人看不到"），必须显性提示。
-      setStatus("error", info.message || "未配置发布凭证，数据未上线", true);
+      // 本机没配发布凭证（浏览器里没存 GitHub 令牌）。
+      //
+      // 2026-12-08 起不再弹令牌浮层，徽标也不再用红色报错：
+      // 数据上线本来由服务端定时链路保证（每天 9:00 push_snapshot），
+      // 浏览器端凭据缺失并不等于「数据没上线」，标红属于误报。
+      // 这里保持当前快照状态，只把原因说清楚。
+      var st2 = snapStatus();
+      setStatus(st2.kind, "本机数据仅存本地 · 线上由每日 9:00 自动更新", false);
     }
   };
 
