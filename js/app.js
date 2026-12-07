@@ -320,9 +320,10 @@
     if (!sync.ok) {
       showToast(dateText + "；同步失败：" + sync.error, true);
     } else if (pub && pub.isAdmin && !pub.hasToken) {
-      // 有管理员身份但没凭证 → 分享链接不会更新，必须说清楚怎么修
+      // 有管理员身份但没凭证 → 分享链接不会更新，直接说结论并指向就地入口。
+      // 底部会同时弹出凭证输入横幅，这里不重复讲怎么填，只说结论。
       showToast(dateText + "。⚠ 本机未配置发布凭证，分享链接不会更新；" +
-        "请到「访问审批 → 名单落盘」填入令牌后再点「立即上线」", true);
+        "请在下方提示框粘贴令牌在线", true);
     } else if (sync.local) {
       showToast(dateText + "，可点「同步到飞书」推送名单");
     } else {
