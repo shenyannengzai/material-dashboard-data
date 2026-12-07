@@ -41,6 +41,13 @@
       var __grant = __g ? JSON.parse(__g) : null;
       // 有本地授权记录（且带 id）就不锁，避免跳页闪烁
       SKIP_LOCK = !!(__grant && __grant.id);
+      // 管理员持久标记也算已授权：grant 可能被名单核对清掉，
+      // 只剩标记时不锁页面，否则管理员每次都要看一帧门禁。
+      if (!SKIP_LOCK) {
+        var __a = localStorage.getItem("wb_admin_verified_v1");
+        var __am = __a ? JSON.parse(__a) : null;
+        SKIP_LOCK = !!(__am && __am.verified);
+      }
     } catch (e) { SKIP_LOCK = false; }
   }
   if (SKIP_LOCK) {
@@ -49,7 +56,7 @@
     // 已有本地授权就直接标记为已授权：CSS 里 access-checking 才会隐藏内容，
     // 提前打上 access-granted 可确保跳页过程中不出现「隐藏一帧再显示」的白闪。
     try {
-      var __g0 = localStorage.getItem(GRANT_KEY);
+      var __g0 = localStorage.getItem(GRANT_KEY) || localStorage.getItem("wb_admin_verified_v1");
       if (__g0) document.documentElement.classList.add("access-granted");
     } catch (e) { /* 忽略 */ }
   } else {
@@ -67,6 +74,18 @@
 
   var GRANT_KEY = "wb_access_grant_v1";
   var PENDING_KEY = "wb_access_pending_v1";
+  /* 管理员身份持久标记。
+   *
+   * 为什么需要单独一个 key：
+   * grant 是「本次访问授权」，会被后台名单核对清除（verifySilently 查不到
+   * 对应 id 就 clearKey(GRANT_KEY)）。管理员 id 恒为 "ADMIN"，
+   * 而远端名单里只有审批通过的访客 id，永远查不到 "ADMIN"，
+   * 于是管理员身份会被反复清掉 —— 表现就是「每次都要重新输一遍」。
+   *
+   * 管理员是这台机器的所有者，口令验过一次即可长期有效，
+   * 与访客的授权生命周期本来就不同，所以单独存、且不被名单核对影响。
+   */
+  var ADMIN_KEY = "wb_admin_verified_v1";
   var POLL_MS = 5000;
   var API_EVERY = 6;          // 每 6 次轮询（约 30 秒）核对一次名单，省 API 配额
 
@@ -663,7 +682,11 @@
         btn.disabled = false;
         btn.textContent = "进入看板";
         if (hash && data && data.admin && hash === data.admin) {
-          unlock({ id: "ADMIN", name: "管理员", role: "admin", granted_at: new Date().toISOString() });
+          var at = new Date().toISOString();
+          // 落一个持久标记：以后打开页面（含发新版本后重新加载）直接认管理员，
+          // 不再走「远端名单核对 → 查不到 ADMIN → 清 grant」那条会被误清的链路。
+          try { writeJSON(ADMIN_KEY, { verified: true, at: at }); } catch (e) { /* 忽略 */ }
+          unlock({ id: "ADMIN", name: "管理员", role: "admin", granted_at: at });
           return;
         }
         errEl.hidden = false;
@@ -707,10 +730,27 @@
       return;
     }
 
+    // 管理员持久标记优先：验过口令就长期有效，不走访客的名单核对。
+    // 这样发布新版本后重新打开页面，不需要再输一次口令。
+    var adminMark = readJSON(ADMIN_KEY);
+    if (adminMark && adminMark.verified) {
+      var markGrant = {
+        id: "ADMIN", name: "管理员", role: "admin",
+        granted_at: adminMark.at || new Date().toISOString()
+      };
+      // 同步补回 grant：auto-publish / access-admin 等模块只认 GRANT_KEY，
+      // 如果它被名单核对清过，这里补回来，管理员权限链路才不会断。
+      try { writeJSON(GRANT_KEY, markGrant); } catch (e) { /* 忽略 */ }
+      unlock(markGrant);
+      return;
+    }
+
     var grant = readJSON(GRANT_KEY);
 
     if (grant && grant.role === "admin") {
-      // 管理员：直接可见，不闪；管理入口立即注入
+      // 管理员：直接可见，不闪；管理入口立即注入。
+      // 顺手补上持久标记，避免下次被名单核对清掉 grant 后又要重输。
+      try { writeJSON(ADMIN_KEY, { verified: true, at: grant.granted_at || new Date().toISOString() }); } catch (e) { /* 忽略 */ }
       unlock(grant);
       return;
     }

@@ -65,7 +65,7 @@
     document.getElementById("lastUpdated").textContent =
       "数据更新：" + (record.updatedAt || "—") + " · " + (record.source || "—") +
       (record.removedCount ? " · 去重剔除 " + record.removedCount + " 条" : "") +
-      " · 去重汇总名单 " + MRStore.dedupBaseCount() + " 条（滚动累积）";
+      " · 去重汇总名单 " + MRStore.dedupBaseCount() + " 条（飞书名单）";
     document.getElementById("deleteMrDateBtn").hidden = dates.length <= 1;
 
     ModuleRegistry.renderAll({ date: currentDate, record: record });
@@ -247,8 +247,7 @@
       return;
     }
 
-    // 新过审素材：先剔除测试用「错误素材」，再用历史 CID 集合去重
-    // （飞书快照 + 已入库每日名单滚动累积）。错误素材不入库、不同步飞书。
+    // 新过审素材：先剔除测试用「错误素材」，再与飞书每日过审素材名单去重。
     function isErrorMaterial(row) {
       var name = String((row && row.name) || "").trim();
       var dir = String((row && row.direction) || "").trim();
@@ -256,6 +255,7 @@
         name.indexOf("错误素材") !== -1 || dir.indexOf("错误素材") !== -1;
     }
     var removedTotal = 0;
+    var selfDupTotal = 0;
     var errorDropped = 0;
     var groups = {};
     result.dates.forEach(function (d) {
@@ -265,22 +265,26 @@
         if (bad) errorDropped++;
         return !bad;
       });
-      // 排除当前导入日期自身，避免覆盖导入时被本日已入库名单全部剔除
+      // 1) 剔除本次表内重复贴的同一 CID（飞书名单管不到这一层）
+      var selfOut = MRStore.dedupeSelf(validRows);
+      selfDupTotal += selfOut.removedCount;
+      // 2) 只与飞书名单比对；excludeDate 参数在新口径下已不参与计算
       var history = MRStore.getHistoryCids(d);
-      var out = MRStore.excludeHistory(validRows, history);
+      var out = MRStore.excludeHistory(selfOut.rows, history);
       removedTotal += out.removedCount;
       var rec = result.groups[d];
       rec.rows = out.rows;
       rec.keptCount = out.rows.length;
       rec.removedCount = out.removedCount;
       rec.errorDropped = errorDropped;
-      rec.source = "新过审素材导入（历史去重）";
+      rec.selfDuplicates = selfOut.removedCount;
+      rec.source = "新过审素材导入（对飞书名单去重）";
       groups[d] = rec;
     });
 
     pending = {
       dates: result.dates, groups: groups, totalRows: result.totalRows,
-      mode: "new", removedTotal: removedTotal,
+      mode: "new", removedTotal: removedTotal, selfDupTotal: selfDupTotal,
       targetDate: r.dateInput.value
     };
     r.confirmBtn.disabled = false;
@@ -299,7 +303,8 @@
     r.note.textContent =
       "原始 " + result.totalRows + " 行" +
       (errorDropped ? "，剔除测试用错误素材 " + errorDropped + " 行" : "") +
-      "，按去重汇总名单（" + MRStore.dedupBaseCount() + " 条，滚动累积）去重剔除 " + removedTotal + " 行，保留 " + (result.totalRows - removedTotal - errorDropped) + " 行" +
+      (selfDupTotal ? "，表内重复 " + selfDupTotal + " 行" : "") +
+      "，与飞书每日过审素材名单（" + MRStore.dedupBaseCount() + " 条）去重剔除 " + removedTotal + " 行，保留 " + (result.totalRows - removedTotal - errorDropped - selfDupTotal) + " 行" +
       (firstKey && MRStore.hasDate(firstKey) ? "。注意：该日期已有数据，确认后将覆盖。" : "") +
       " 确认后实时同步到云端。";
     r.preview.hidden = false;
@@ -325,50 +330,15 @@
     if (!sync.ok) {
       showToast("已保存到本机，但同步失败：" + sync.error, true);
     } else {
-      showToast("已导入新过审素材 " + totalKept + " 条（去重剔除 " + pending.removedTotal + " 条），可点「同步到飞书」推送名单");
+      var extra = pending.selfDupTotal ? "、表内重复 " + pending.selfDupTotal + " 条" : "";
+      showToast("已导入新过审素材 " + totalKept + " 条（对飞书名单去重剔除 " + pending.removedTotal + " 条" + extra + "）");
     }
   }
 
-  /* ---------- 同步到飞书 ---------- */
-  var syncMrBtn = document.getElementById("syncMrToFeishuBtn");
-  if (syncMrBtn) {
-    syncMrBtn.addEventListener("click", async function () {
-      if (!currentDate) {
-        showToast("当前没有可同步的日期数据，请先导入新过审素材", true);
-        return;
-      }
-      var record = MRStore.getData(currentDate);
-      if (!record || !(record.rows || []).length) {
-        showToast("当前日期没有名单数据可同步", true);
-        return;
-      }
-      // 云端只存压缩统计：若本机也无完整明细，不能把统计对象当名单写进飞书
-      if (window.StatsCompact && window.StatsCompact.isCompact(record)) {
-        showToast("该日期明细已压缩为统计口径，请重新导入当日底表后再同步飞书", true, true);
-        return;
-      }
-      syncMrBtn.disabled = true;
-      showToast("正在同步到飞书…", false, true);
-      var queued = await window.Cloud.enqueueFeishuSync("review", currentDate, record.rows.slice());
-      if (!queued.ok) {
-        syncMrBtn.disabled = false;
-        showToast(queued.error, true, true);
-        return;
-      }
-      // 后台同步服务会自动消费队列，前端等待写入结果后直接提示
-      var result = await window.Cloud.waitFeishuSync(queued.id, { interval: 250, maxAttempts: 40 });
-      syncMrBtn.disabled = false;
-      if (result.ok) {
-        showToast("已同步到飞书");
-        return;
-      }
-      if (result.pending) {
-        showToast(result.error || "同步请求已排队，处理完成后写入飞书");
-        return;
-      }
-      showToast("同步失败：" + (result.error || "请稍后重试"), true, true);
-    });
-  }
+  /* ---------- 同步到飞书（已停用） ----------
+   * 需求：导入只做「对飞书每日过审素材名单去重」，不再回写飞书。
+   * 入口按钮已 hidden+disabled，这里也直接不绑定逻辑，
+   * 避免任何人用控制台/链接把数据又推到飞书那份表里。 */
 
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") {

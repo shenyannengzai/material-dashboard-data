@@ -106,27 +106,27 @@ window.MRStore = (function () {
     setChangeHandler: function (fn) { changeHandler = typeof fn === "function" ? fn : null; },
 
     /**
-     * 历史过审素材 CID 集合（用于去重），三部分组成：
-     * 1) 飞书「每日新过审素材汇总」全量快照
-     * 2) 手动导入的历史
-     * 3) 滚动累积：所有已入库日期的新过审名单（当日名单导入后自动并入，后续导入据此迭代）
-     * @param {string} excludeDate 当前正在导入的日期——排除它自身，避免覆盖导入时自我去重
+     * 去重基准 CID 集合 —— 只由「飞书每日过审素材名单」构成：
+     * 1) 飞书「每日新过审素材汇总」全量快照（定长 32 位 blob）
+     * 2) 手动导入的历史过审素材（同样是飞书表导出，作为快照的补充）
+     *
+     * 不再并入「已入库每日名单滚动累积」。
+     * 原因：素材被驳回后可以重新过审，同一个 CID 出现在后续日期的名单里是正常的。
+     * 用滚动累积去重会把它当成重复行剔掉，导致新过审的素材凭空消失；
+     * 而用户要的口径就是「拿飞书那份总名单对一遍」，多了反而错。
+     *
+     * 参数 excludeDate 保留只为兼容旧调用点，当前口径下不再需要排除自身：
+     * 导入是整日覆盖（addData 直接替换该日期记录），不会自我累加。
      */
-    getHistoryCids: function (excludeDate) {
+    getHistoryCids: function (excludeDate) { // eslint-disable-line no-unused-vars
       var set = Object.create(null);
       // 1) 飞书汇总分表的全量历史 CID（定长 32 位 blob）
       var blob = window.MR_FEISHU_HISTORY_BLOB || "";
       for (var i = 0; i + 32 <= blob.length; i += 32) {
         set[blob.substr(i, 32)] = true;
       }
-      // 2) 手动导入的历史 CID（补充飞书表之外的素材）
-      var rec = getState().dates[HISTORY_KEY];
-      addRecordCids(set, rec);
-      // 3) 滚动累积：已入库的每日新过审名单，作为后续导入的去重基准
-      Object.keys(getState().dates).forEach(function (d) {
-        if (d === HISTORY_KEY || (excludeDate && d === excludeDate)) return;
-        addRecordCids(set, getState().dates[d]);
-      });
+      // 2) 手动导入的历史 CID（飞书表导出的补充）
+      addRecordCids(set, getState().dates[HISTORY_KEY]);
       return set;
     },
     /** 飞书历史名单条数（静态快照） */
@@ -134,7 +134,7 @@ window.MRStore = (function () {
       var blob = window.MR_FEISHU_HISTORY_BLOB || "";
       return Math.floor(blob.length / 32);
     },
-    /** 当前去重基准总数（飞书快照 + 手动历史 + 已入库每日名单滚动累积） */
+    /** 当前去重基准总数（飞书快照 + 手动导入的飞书导出补充） */
     dedupBaseCount: function () {
       return Object.keys(this.getHistoryCids()).length;
     },
@@ -160,6 +160,20 @@ window.MRStore = (function () {
         var key = normCid(r.cid);
         if (key && historySet[key]) removed++;
         else kept.push(r);
+      });
+      return { rows: kept, removedCount: removed };
+    },
+    /** 文件内自我重复：同一份表里同一个 CID 出现多行，只留第一行。
+     *  飞书名单只会告诉我们「这个 CID 以前过审过」，管不了「这次表里重复贴了两遍」，
+     *  所以这一层必须单独做，否则名单里会出现重复行。 */
+    dedupeSelf: function (rows) {
+      var seen = Object.create(null);
+      var kept = [], removed = 0;
+      (rows || []).forEach(function (r) {
+        var key = normCid(r.cid);
+        if (key && seen[key]) { removed++; return; }
+        if (key) seen[key] = true;
+        kept.push(r);
       });
       return { rows: kept, removedCount: removed };
     }

@@ -12,9 +12,13 @@
   "use strict";
 
   var TARGETS = [
-    "dateSelect", "bwPeriodSelect", "mrDateSelect", "overviewDateSelect", "periodDateSelect", "chartDateSelect",
+    "dateSelect", "bwPeriodSelect", "overviewDateSelect", "periodDateSelect", "chartDateSelect",
     // 三个看板「导入表格」弹窗内的兜底数据统计日期
-    "importDate", "bwImportDate", "mrImportDate", "mrHistoryDate"
+    "importDate", "bwImportDate"
+    /* 「每日新过审素材」页的日期控件保持浏览器原生 <input type="date">：
+     * 该页导入频繁、常要连续挑相近日期，原生日历点一下就选中、可直接键盘输入，
+     * 比自定义面板更省事。因此这里的 mrDateSelect / mrImportDate / mrHistoryDate
+     * 不再接管。 */
   ];
   var OPEN_CLASS = "dp-open";
   var CLOSE_MS = 340; // 与 CSS .3s 过渡对齐，留出余量
