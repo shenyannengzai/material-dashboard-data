@@ -3,10 +3,59 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>汽水创意数据看板 · 热点推送</title>
+  <title>汽水创意数据看板 · 选歌灵感</title>
   <link rel="stylesheet" href="css/style.css?v=41">
   <style>
-    /* 热点卡片：左侧封面 + 右侧信息，点击整卡跳转抖音 */
+    /* ---------- 今日选歌建议（页面最上方，先给结论） ---------- */
+    .playbook { border:1px solid var(--border); border-radius:14px; background:linear-gradient(180deg,#f8fbff 0%,var(--surface,#fff) 100%); overflow:hidden; }
+    .playbook-head { display:flex; align-items:center; gap:10px; padding:14px 18px; border-bottom:1px solid var(--border); background:rgba(37,99,235,.04); }
+    .playbook-head .pb-icon { flex:0 0 26px; width:26px; height:26px; border-radius:8px; background:var(--primary); color:#fff; display:flex; align-items:center; justify-content:center; }
+    .playbook-head strong { font-size:14px; color:var(--text); }
+    .playbook-head .pb-sum { margin-left:auto; font-size:12px; color:var(--text-soft); }
+    .playbook-body { padding:16px 18px; }
+    /* 一句话结论：整页最重要的一行，给足视觉权重 */
+    .pb-lead { margin:0 0 14px; padding:10px 13px; border-left:3px solid var(--primary); border-radius:0 8px 8px 0; background:rgba(37,99,235,.05); font-size:13px; line-height:1.75; font-weight:600; color:var(--text); }
+    .pb-dir { padding:14px 0; border-bottom:1px dashed var(--border); }
+    .pb-dir:last-child { border-bottom:0; padding-bottom:4px; }
+    .pb-dir-title { display:flex; align-items:flex-start; gap:8px; font-size:13.5px; font-weight:600; color:var(--text); }
+    .pb-dir-title .pb-num { flex:0 0 20px; width:20px; height:20px; border-radius:6px; background:#e0e7ff; color:#3730a3; font-size:11px; display:flex; align-items:center; justify-content:center; margin-top:1px; }
+    .pb-row { margin:8px 0 0 28px; font-size:12.5px; line-height:1.75; color:var(--text-soft); }
+    .pb-row b { color:var(--text); font-weight:600; }
+    .pb-label { display:inline-block; min-width:34px; padding:1px 6px; margin-right:6px; border-radius:4px; font-size:11px; font-weight:600; }
+    .pb-label.why { background:#eff6ff; color:#1d4ed8; }
+    .pb-label.how { background:#f0fdf4; color:#15803d; }
+    .pb-songs { margin:8px 0 0 28px; display:flex; flex-wrap:wrap; gap:6px; }
+    .pb-song { padding:3px 9px; border:1px solid var(--border); border-radius:7px; background:var(--surface,#fff); font-size:11.5px; color:var(--text); text-decoration:none; }
+    .pb-song:hover { border-color:var(--primary); color:var(--primary); }
+
+    /* 今日首选：一行一个可直接抄的结论 */
+    .pb-top { margin:0 0 16px; padding:12px 14px; border:1px solid #dbeafe; border-radius:11px; background:#f8fbff; }
+    .pb-top-head { font-size:11.5px; font-weight:600; color:#1d4ed8; margin-bottom:9px; letter-spacing:.2px; }
+    .pb-top-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:7px; }
+    .pb-top-item { display:flex; align-items:center; gap:9px; padding:7px 10px; border:1px solid var(--border); border-radius:9px; background:var(--surface,#fff); text-decoration:none; transition:border-color .16s, box-shadow .16s; }
+    .pb-top-item:hover { border-color:var(--primary); box-shadow:0 4px 14px rgba(37,99,235,.10); }
+    .pb-top-rank { flex:0 0 18px; width:18px; height:18px; border-radius:5px; background:#e0e7ff; color:#3730a3; font-size:10.5px; font-weight:700; display:flex; align-items:center; justify-content:center; }
+    .pb-top-main { min-width:0; flex:1; display:flex; flex-direction:column; gap:1px; }
+    .pb-top-main strong { font-size:12.5px; font-weight:600; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .pb-top-main em { font-size:10.5px; font-style:normal; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .pb-top-score { flex:0 0 auto; font-size:12.5px; font-weight:700; color:var(--primary); font-variant-numeric:tabular-nums; }
+
+    /* ---------- 选歌榜 ---------- */
+    .pick-table td.metric { white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .pick-score { display:inline-flex; align-items:center; gap:6px; font-weight:600; }
+    .pick-bar { display:inline-block; width:44px; height:5px; border-radius:3px; background:#eef2f7; overflow:hidden; vertical-align:middle; }
+    .pick-bar i { display:block; height:100%; border-radius:3px; background:var(--primary); }
+    .tier { display:inline-block; padding:1px 6px; margin:0 4px 3px 0; border-radius:5px; font-size:10.5px; line-height:1.7; }
+    .tier.share { background:#fee2e2; color:#b91c1c; }
+    .tier.collect { background:#dbeafe; color:#1d4ed8; }
+    .tier.rise { background:#dcfce7; color:#15803d; }
+    .tier.both { background:#fef3c7; color:#92400e; }
+    .delta-up { color:#dc2626; font-size:11px; }
+    .delta-new { color:#d97706; font-size:11px; }
+    .delta-down { color:#16a34a; font-size:11px; }
+    .delta-flat { color:var(--muted); font-size:11px; }
+
+    /* ---------- 热点卡片 ---------- */
     .topic-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:14px; }
     .topic-card { position:relative; display:flex; gap:12px; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--surface,#fff); text-decoration:none; color:inherit; transition:box-shadow .18s, border-color .18s, transform .18s; }
     .topic-card:hover { border-color:var(--primary); box-shadow:0 8px 24px rgba(15,23,42,.10); transform:translateY(-1px); }
@@ -21,24 +70,32 @@
     .topic-tag { padding:2px 7px; border-radius:5px; background:#f1f5f9; color:var(--text-soft); font-size:11px; line-height:1.6; }
     .topic-rank { position:absolute; top:10px; right:10px; min-width:20px; height:20px; padding:0 5px; border-radius:6px; background:rgba(15,23,42,.06); color:var(--text-soft); font-size:11px; font-weight:600; display:flex; align-items:center; justify-content:center; }
     .topic-rank.hot { background:#fee2e2; color:#b91c1c; }
-    .topic-section-title { display:flex; align-items:center; gap:8px; margin:0 0 12px; font-size:13px; font-weight:600; color:var(--text); }
-    .topic-section-title .dot { width:6px; height:6px; border-radius:50%; background:var(--primary); }
-    .topic-section-title .count { font-weight:400; color:var(--muted); font-size:12px; }
-    /* 抖音热歌榜：紧凑列表 + 可试听 */
-    .dy-song-row { display:flex; align-items:center; gap:10px; padding:9px 2px; border-bottom:1px solid var(--border); }
-    .dy-song-row:last-child { border-bottom:0; }
-    .dy-song-rank { flex:0 0 22px; text-align:center; font-size:12px; font-weight:600; color:var(--muted); }
-    .dy-song-rank.top { color:#dc2626; }
-    .dy-song-cover { flex:0 0 36px; width:36px; height:36px; border-radius:7px; overflow:hidden; background:#eef2f7; }
-    .dy-song-cover img { width:100%; height:100%; object-fit:cover; display:block; }
-    .dy-song-info { min-width:0; flex:1; }
-    .dy-song-title { font-size:13px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .dy-song-artist { font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .dy-song-play { flex:0 0 auto; display:inline-flex; align-items:center; gap:4px; padding:4px 9px; border:1px solid var(--border); border-radius:7px; background:transparent; color:var(--primary); font-size:11px; cursor:pointer; text-decoration:none; }
-    .dy-song-play:hover { background:#f8fafc; }
+    .day-badge { display:inline-block; padding:1px 7px; border-radius:5px; background:#fef3c7; color:#92400e; font-size:11px; font-weight:600; }
+    .sec-title { display:flex; align-items:center; gap:8px; margin:0 0 12px; font-size:13px; font-weight:600; color:var(--text); }
+    .sec-title .dot { width:6px; height:6px; border-radius:50%; background:var(--primary); }
+    .sec-title .count { font-weight:400; color:var(--muted); font-size:12px; }
+
+    /* ---------- 选歌榜筛选 ---------- */
+    .pick-filter { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 14px; }
+    .pick-filter .pick-hint { margin-left:auto; font-size:11.5px; color:var(--muted); }
+    .pick-filter-chip { padding:5px 12px; border:1px solid var(--border); border-radius:999px; background:var(--surface,#fff); color:var(--text-soft); font-size:12px; font-weight:600; cursor:pointer; transition:background .16s,color .16s,border-color .16s; }
+    .pick-filter-chip:hover { border-color:var(--primary); color:var(--primary); }
+    .pick-filter-chip.on { background:var(--primary); border-color:var(--primary); color:#fff; }
+    .pick-filter-chip.on:hover { color:#fff; }
+
+    .song-link { display:inline-flex; align-items:center; gap:5px; color:var(--primary); text-decoration:none; font-weight:600; }
+    .song-link:hover { text-decoration:underline; }
+    .song-link .ext { font-size:10px; opacity:.7; }
+    .artist-cell { color:var(--text-soft); font-size:12px; }
+    .genre-cell { display:flex; flex-wrap:wrap; gap:4px; }
+    .genre-cell span { padding:1px 6px; border-radius:4px; background:#f1f5f9; color:var(--text-soft); font-size:10.5px; line-height:1.7; }
+    .song-rel { display:block; margin-top:3px; font-size:10.5px; color:var(--muted); max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+    /* ---------- 空状态 ---------- */
     .topic-empty { padding:26px 12px; text-align:center; color:var(--muted); font-size:13px; line-height:1.9; }
     .topic-empty strong { display:block; margin-bottom:6px; color:var(--text); font-size:14px; }
-    /* 试听浮层沿用音乐榜单的样式 */
+
+    /* ---------- 试听浮层（平台榜单用） ---------- */
     .song-preview-overlay { position:fixed; inset:0; z-index:1200; display:flex; align-items:center; justify-content:center; padding:24px; background:rgba(15,23,42,.45); }
     .song-preview-overlay[hidden] { display:none; }
     .song-preview-panel { width:min(460px,100%); padding:22px 24px; border:1px solid var(--border); border-radius:16px; background:var(--surface,#fff); box-shadow:0 20px 60px rgba(15,23,42,.22); }
@@ -54,13 +111,17 @@
     .song-preview-actions { margin-top:16px; display:flex; justify-content:flex-end; gap:8px; }
     .song-preview-link { display:inline-flex; align-items:center; gap:6px; padding:8px 14px; border-radius:9px; background:var(--primary); color:#fff; font-size:13px; text-decoration:none; }
     .song-preview-link:hover { filter:brightness(1.06); }
-    .song-preview-link.ghost { background:transparent; border:1px solid var(--border); color:var(--text); }
+
+    /* 平台榜单内的小试听按钮 */
+    .chart-row-songs { display:flex; flex-direction:column; }
+    .song-play-btn { flex:0 0 auto; padding:2px 8px; border:1px solid var(--border); border-radius:6px; background:var(--surface,#fff); color:var(--text-soft); font-size:10.5px; line-height:1.7; cursor:pointer; }
+    .song-play-btn:hover { border-color:var(--primary); color:var(--primary); }
+    .song-play-btn::before { content:"▶"; font-size:8px; margin-right:3px; opacity:.7; }
   </style>
   <script src="js/access-gate.js?v=10"></script>
   <!-- 首屏防跳：在首次绘制前定好侧边栏展开状态（不依赖外部文件） -->
   <script>
 (function () {
-  // 首屏定态：浏览器第一次绘制侧边栏之前就把「哪个模块展开」定死。
   var root = document.documentElement;
   root.className += " nav-no-anim";
   var KEY = "wb_dashboard_nav_open_v1";
@@ -114,7 +175,7 @@
       </div>
       <div class="topbar-actions">
         <div class="topbar-primary">
-          <button class="btn btn-share btn-sm" type="button" data-copy-share="hot-topics.html" title="复制包含访问码的完整链接，粘贴到飞书即可分享">
+          <button class="btn btn-share btn-sm" type="button" data-copy-share="song-picks.html" title="复制包含访问码的完整链接，粘贴到飞书即可分享">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
               <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>
@@ -192,8 +253,7 @@
             <a class="side-link" href="gold-insight.html">金币洞察</a>
             <a class="side-link" href="non-gold-insight.html">非金币洞察</a>
             <a class="side-link" href="youmi-new-insight.html">有米云新增洞察</a>
-            <a class="side-link" href="music-charts.html">音乐榜单</a>
-            <a class="side-link side-link-active" href="hot-topics.html">热点推送</a>
+            <a class="side-link side-link-active" href="song-picks.html">选歌灵感</a>
           </nav>
         </div>
         <div class="sidebar-bottom">
@@ -219,6 +279,60 @@
           </div>
         </div>
 
+        <!-- ① 今日选歌方向与创意构思：放最上面，先给结论 -->
+        <section class="module-slot">
+          <div class="playbook">
+            <div class="playbook-head">
+              <span class="pb-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10 1.4 1.4m0-12.8-1.4 1.4m-10 10-1.4 1.4"/>
+                  <circle cx="12" cy="12" r="3.2"/>
+                </svg>
+              </span>
+              <strong>今日选歌方向与创意构思</strong>
+              <span class="pb-sum" id="pbSummary">正在生成…</span>
+            </div>
+            <div class="playbook-body" id="playbookBody">
+              <div class="topic-empty">正在加载建议…</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ② 三个页签：选歌榜 / 今日热点 / 近一周热点 -->
+        <section class="module-slot">
+          <div class="card">
+            <div class="card-body">
+              <div class="tabs" role="tablist" aria-label="选歌灵感视图">
+                <button class="tab tab-active" type="button" data-picks-tab="songs" role="tab" aria-selected="true">选歌推荐榜</button>
+                <button class="tab" type="button" data-picks-tab="today" role="tab" aria-selected="false">今日音乐热点</button>
+                <button class="tab" type="button" data-picks-tab="week" role="tab" aria-selected="false">近一周热点</button>
+                <button class="tab" type="button" data-picks-tab="charts" role="tab" aria-selected="false">五平台榜单</button>
+              </div>
+
+              <div class="tab-content" data-picks-panel="songs">
+                <p class="chart-meta-line" id="songsMeta">—</p>
+                <div id="songsBody"><div class="topic-empty">正在加载选歌推荐…</div></div>
+              </div>
+
+              <div class="tab-content" data-picks-panel="today" hidden>
+                <div id="todayBody"><div class="topic-empty">正在加载今日热点…</div></div>
+              </div>
+
+              <div class="tab-content" data-picks-panel="week" hidden>
+                <div id="weekBody"><div class="topic-empty">正在加载近一周热点…</div></div>
+              </div>
+
+              <div class="tab-content" data-picks-panel="charts" hidden>
+                <div id="platformTabs" class="tabs platform-tabs" role="tablist" aria-label="榜单平台"></div>
+                <div id="chartsBody" class="platform-charts">
+                  <div class="topic-empty">正在加载榜单…</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ③ 说明 -->
         <section class="module-slot">
           <div class="card rule-card">
             <div class="card-body">
@@ -228,37 +342,17 @@
                     <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
                   </svg>
                 </span>
-                <strong>热点推送说明</strong>
+                <strong>选歌依据说明</strong>
               </div>
               <div class="rule-points">
-                <span>每日 <b>9:00</b> 自动扫描抖音热榜，筛出<b>与音乐相关</b>的热点话题</span>
-                <span>抖音没有「音乐」分类，按<b>音乐词库 + 歌手库</b>匹配，命中词会标在卡片上</span>
-                <span>点击卡片直接打开<b>抖音对应热点页</b>，方便看原视频找创作方向</span>
-                <span>下方附<b>抖音热歌榜</b>，可直接试听，判断当下流行听感</span>
+                <span>每日 <b>9:00</b> 自动抓取抖音热榜与<b>汽水音乐</b>热歌榜/新歌榜</span>
+                <span>选歌按<b>收藏 40% + 分享 35% + 势能 25%</b> 打分：收藏保留存，分享带拉新，势能是流量窗口</span>
+                <span>同时上<b>热歌榜与新歌榜</b>的歌额外加分（大盘热 + 新品期）</span>
+                <span><b>近一周热点</b>由每日抓取累积而成，跨天连挂的话题比单日爆款更值得押</span>
+                <span><b>五平台榜单</b>保留 QQ/网易云/酷狗/汽水/抖音 各自总榜与飙升榜，可站内试听</span>
+                <span>点击歌曲名直达<b>汽水音乐</b>歌曲页，点击热点卡片直达<b>抖音原热点页</b></span>
               </div>
-              <p class="rule-foot" id="hotRuleExample">—</p>
-            </div>
-          </div>
-        </section>
-
-        <section class="module-slot">
-          <div class="card">
-            <div class="card-head">
-              <div><h2>抖音音乐热点</h2><p>从抖音综合热榜中筛出与音乐相关的热点与话题</p></div>
-            </div>
-            <div class="card-body">
-              <div id="topicBody"><div class="topic-empty">正在加载热点数据…</div></div>
-            </div>
-          </div>
-        </section>
-
-        <section class="module-slot">
-          <div class="card">
-            <div class="card-head">
-              <div><h2>抖音热歌榜</h2><p>当下抖音站内最热歌曲 · 可点击试听</p></div>
-            </div>
-            <div class="card-body">
-              <div id="dyMusicBody"><div class="topic-empty">正在加载…</div></div>
+              <p class="rule-foot" id="pickRuleExample">—</p>
             </div>
           </div>
         </section>
@@ -267,7 +361,7 @@
 
     <footer class="footer">
       <span>数据每日 9:00 自动更新 · 分享链接即可查看</span>
-      <span>热点与榜单来源：抖音</span>
+      <span>热点来源：抖音 · 选歌指标来源：汽水音乐</span>
     </footer>
   </div>
 
@@ -284,10 +378,9 @@
         <span id="songPreviewArtist">—</span>
       </div>
       <div id="songPreviewPlayer"></div>
-      <p id="songPreviewTip" class="song-preview-tip" hidden>当前歌曲暂不支持站内试听，可前往抖音收听。</p>
+      <p id="songPreviewTip" class="song-preview-tip" hidden>当前歌曲暂不支持站内试听，可前往原平台收听。</p>
       <div class="song-preview-actions">
-        <a id="songPreviewLink" class="song-preview-link ghost" href="#" target="_blank" rel="noopener noreferrer">抖音搜索 ↗</a>
-        <a id="songPreviewPlay" class="song-preview-link" href="#" target="_blank" rel="noopener noreferrer">打开抖音歌曲页 ↗</a>
+        <a id="songPreviewLink" class="song-preview-link" href="#" target="_blank" rel="noopener noreferrer">打开歌曲页 ↗</a>
       </div>
     </div>
   </div>
@@ -297,6 +390,6 @@
   <script src="js/date-picker.js?v=11"></script>
   <script src="js/share.js?v=15"></script>
   <script src="js/auto-publish.js?v=12"></script>
-  <script src="js/hot-topics.js?v=2"></script>
+  <script src="js/song-picks.js?v=1"></script>
 </body>
 </html>
