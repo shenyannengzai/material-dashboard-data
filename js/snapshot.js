@@ -59,7 +59,13 @@ window.Snapshot = (function () {
   function loadMeta() {
     if (meta) return Promise.resolve(meta);
     if (metaPromise) return metaPromise;
-    metaPromise = fetchJSON(BASE + "meta.json", true).then(function (data) {
+    // 关键：meta.json 决定后面所有数据文件该取哪个版本，它一旦读到旧的，
+    // 整个页面就会按旧版本号去取旧 snap.js —— 表现就是「明明更新了，页面还是旧数据」。
+    // GitHub Pages 的 CDN 对 .json 下发 cache-control: max-age=600（实测），
+    // 而我们无法改响应头，只能让 URL 每次不同来绕开缓存。
+    // 注意：只给 meta.json 加，其他文件靠 version 参数本身就够。
+    var bust = "?_t=" + Date.now();
+    metaPromise = fetchJSON(BASE + "meta.json" + bust, true).then(function (data) {
       meta = data && data.version ? data : null;
       return meta;
     });
@@ -89,31 +95,50 @@ window.Snapshot = (function () {
     if (bundlePromise) return bundlePromise;
     bundlePromise = loadMeta().then(function (info) {
       if (!info) return null;
-      return new Promise(function (resolve) {
-        var done = false;
-        var el = document.createElement("script");
-        var timer = setTimeout(function () { finish(null); }, TIMEOUT_MS);
-        function finish(value) {
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          if (!value && el.parentNode) el.parentNode.removeChild(el);
-          resolve(value);
+      return loadBundleAt(info.version, false).then(function (data) {
+        // 版本一致性校验：GitHub Pages 的 CDN 对 snap.js 也下发 max-age=600，
+        // 而且它按「路径」缓存，?v= 参数根本不会让它失效（实测 age 依旧在涨）。
+        // 结果就是 meta 已经是新版本，snap.js 却还是 10 分钟内的旧内容，
+        // 页面于是显示旧数据 —— 这正是「明明更新了看不到」的根因。
+        // 发现版本对不上就再加一个唯一参数重取一次，逼 CDN 回源。
+        if (data && data.version && String(data.version) !== String(info.version)) {
+          return loadBundleAt(info.version, true);
         }
-        el.async = true;
-        el.src = BASE + "snap.js?v=" + encodeURIComponent(info.version);
-        el.onload = function () {
-          var data = window.__SNAPSHOT__ || null;
-          finish(data && data.version ? data : null);
-        };
-        el.onerror = function () { finish(null); };
-        document.head.appendChild(el);
+        return data;
       });
     }).then(function (data) {
       if (data) bundle = data;
       return data;
     });
     return bundlePromise;
+  }
+
+  /** 取 snap.js；bust=true 时附加唯一参数，用于突破 CDN 缓存 */
+  function loadBundleAt(version, bust) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var el = document.createElement("script");
+      var timer = setTimeout(function () { finish(null); }, TIMEOUT_MS);
+      function finish(value) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (!value && el.parentNode) el.parentNode.removeChild(el);
+        resolve(value);
+      }
+      el.async = true;
+      var url = BASE + "snap.js?v=" + encodeURIComponent(version);
+      if (bust) url += "&_b=" + Date.now();
+      el.src = url;
+      // 重取前先清空，否则旧脚本刚赋的值会被误判成新结果
+      if (bust) { try { window.__SNAPSHOT__ = null; } catch (e) { /* 忽略 */ } }
+      el.onload = function () {
+        var data = window.__SNAPSHOT__ || null;
+        finish(data && data.version ? data : null);
+      };
+      el.onerror = function () { finish(null); };
+      document.head.appendChild(el);
+    });
   }
 
   function pickBundle(field) {
