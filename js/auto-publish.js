@@ -159,36 +159,76 @@ window.AutoPublish = (function () {
    *  3. 就地粘贴 + 立刻重试，能把「问题可见」直接变成「问题已解决」。
    *
    *  横幅只对管理员出现，访客永远看不到，也不含任何凭证信息。
+   *
+   *  2026-12-07 二次修正（用户反馈「令牌已粘贴，但没有保存并上线的提示」）：
+   *  上一版在 flush() 之前就 remove() 了横幅，导致推送结果（成功与否、失败原因）
+   *  全部失去落脚点 —— 尤其失败时只有状态徽标一闪，等于又一次静默失败。
+   *  现在改成状态机驱动：输入 → 校验 → 保存 → 推送 → 结果，横幅全程不关闭，
+   *  只有真正成功才收尾，失败保留并给出具体原因与重试按钮。
    */
 
   var BANNER_ID = "ap-token-banner";
 
-  function showTokenBanner() {
-    if (!isAdmin() || getToken()) return;     // 访客/已配置则不打扰
+  /** 本机各仓库已有的日期（用于在横幅里显示"准备推送什么"） */
+  function localInventory() {
+    var count = function (m) {
+      var ds = [];
+      Object.keys(m || {}).forEach(function (k) {
+        var r = m[k];
+        if (k === "__history__") return;
+        if (r && Array.isArray(r.rows) && r.rows.length) ds.push(k);
+      });
+      return ds.sort();
+    };
+    var daily = count(window.Store && window.Store.getAll ? window.Store.getAll() : null);
+    var review = count(window.MRStore && window.MRStore.getAll ? window.MRStore.getAll() : null);
+    var biweekly = count(window.BWStore && window.BWStore.getAll ? window.BWStore.getAll() : null);
+    return { daily: daily, review: review, biweekly: biweekly };
+  }
+
+  function fmtDates(arr) {
+    if (!arr.length) return "无";
+    var tail = arr.slice(-3).map(function (d) { return d.slice(5); });
+    return arr.length + " 天（最新 " + tail.join("、") + "）";
+  }
+
+  function showTokenBanner(force) {
+    // force=true：即使已存令牌也要弹（用于「立即上线」结果面板）
+    if (!isAdmin()) return;                                   // 访客永远看不到
+    if (!force && getToken()) return;                          // 已配置则不打扰
     if (typeof document === "undefined" || !document.body) return;
     if (document.getElementById(BANNER_ID)) return;   // 已存在，不重复插
+
+    var hasToken = Boolean(getToken());
+    var inv = localInventory();
+    var totalDates = inv.daily.length + inv.review.length + inv.biweekly.length;
 
     var box = document.createElement("div");
     box.id = BANNER_ID;
     // 用内联样式，避免各页 CSS 版本不一致导致横幅样式丢失
     box.setAttribute("style", [
       "position:fixed", "left:50%", "transform:translateX(-50%)", "bottom:24px",
-      "z-index:9999", "max-width:min(720px,calc(100vw - 32px))",
+      "z-index:99999", "max-width:min(760px,calc(100vw - 32px))",
       "background:#3b1d1d", "color:#ffe3e3",
       "border:1px solid #a33", "border-radius:10px",
-      "box-shadow:0 10px 30px rgba(0,0,0,.35)",
+      "box-shadow:0 10px 30px rgba(0,0,0,.45)",
       "padding:14px 16px", "font-size:13px", "line-height:1.6",
       "font-family:inherit",
     ].join(";"));
 
     var title = document.createElement("div");
     title.setAttribute("style", "font-weight:600;margin-bottom:6px;color:#ffb3b3");
-    title.textContent = "数据已存到本机，但分享链接没有更新";
+    title.textContent = hasToken
+      ? "上线数据（手动推送）"
+      : "数据已存到本机，但分享链接没有更新";
     box.appendChild(title);
 
     var desc = document.createElement("div");
     desc.setAttribute("style", "margin-bottom:10px;opacity:.9");
-    desc.textContent = "原因是本机没有保存发布凭证，自动上线无法执行。粘贴一次 GitHub 令牌即可，之后导入会自动推送。";
+    desc.textContent = "本机当前有：日耗 " + fmtDates(inv.daily) +
+      " ｜ 新过审 " + fmtDates(inv.review) +
+      " ｜ 双周 " + fmtDates(inv.biweekly) +
+      (hasToken ? "。点下方按钮把本机数据推到远端。" : "。粘贴一次 GitHub 令牌即可推上线，之后导入会自动推送。");
     box.appendChild(desc);
 
     var row = document.createElement("div");
@@ -204,11 +244,12 @@ window.AutoPublish = (function () {
       "background:#2a1515", "color:#ffe3e3", "font-size:12px",
       "font-family:ui-monospace,Menlo,monospace", "outline:none",
     ].join(";"));
+    if (hasToken) input.setAttribute("style", input.getAttribute("style") + ";display:none");
     row.appendChild(input);
 
     var btn = document.createElement("button");
     btn.type = "button";
-    btn.textContent = "保存并上线";
+    btn.textContent = hasToken ? "立即上线" : "保存并上线";
     btn.setAttribute("style", [
       "padding:7px 14px", "border-radius:6px", "border:1px solid #a33",
       "background:#a33", "color:#fff", "font-size:12px",
@@ -229,7 +270,7 @@ window.AutoPublish = (function () {
     box.appendChild(row);
 
     var tip = document.createElement("div");
-    tip.setAttribute("style", "margin-top:8px;font-size:11px;opacity:.65");
+    tip.setAttribute("style", "margin-top:8px;font-size:11px;opacity:.7");
     tip.textContent = "令牌只保存在这台电脑的浏览器里，不会写进页面或仓库。";
     box.appendChild(tip);
 
@@ -238,34 +279,84 @@ window.AutoPublish = (function () {
     };
     close.addEventListener("click", remove);
 
+    function setBusy(on, label) {
+      btn.disabled = on;
+      btn.textContent = label;
+      if (input.getAttribute("style").indexOf("display:none") === -1) input.disabled = on;
+    }
+    function say(msg, color) {
+      tip.textContent = msg;
+      tip.style.opacity = "1";
+      if (color) tip.style.color = color;
+    }
+
+    /** 推送并把结果如实呈现；横幅不提前关闭，失败可重试 */
+    function doPush() {
+      say("正在推送 " + totalDates + " 条数据到远端…");
+      setBusy(true, "推送中…");
+      emit("publishing", "正在上线…");
+      return flush().then(function (res) {
+        if (res && res.ok && res.unchanged) {
+          setBusy(false, "已完成");
+          say("✅ 远端数据已是最新，无需推送。说明线上本来就包含这些数据；" +
+            "若页面上仍看不到，请强制刷新（Ctrl/Cmd+Shift+R）绕过浏览器缓存。", "#9be59b");
+          return;
+        }
+        if (res && res.ok) {
+          var d = res.data || {};
+          var msg = "✅ 已上线：日耗 " + Object.keys(d.daily || {}).length +
+            " 天 / 新过审 " + Object.keys(d.review || {}).length +
+            " 天 / 双周 " + Object.keys(d.biweekly || {}).length + " 期";
+          setBusy(false, "已上线");
+          say(msg + "。访问者约 30~60 秒后可见（Pages 构建需要一点时间）。", "#9be59b");
+          emit("published", "已上线，其他访问者稍后即可看到最新数据");
+          setTimeout(remove, 8000);   // 成功才收尾，留足时间看清结果
+          return;
+        }
+        var why = (res && (res.error || res.reason)) || "未知原因";
+        if (why === "not-admin") why = "本机未被识别为管理员";
+        else if (why === "no-token") why = "令牌未保存成功";
+        setBusy(false, "重试上线");
+        say("⚠ 推送失败：" + why + "。可点「重试上线」再试一次。", "#ffcf8f");
+      }).catch(function (e) {
+        setBusy(false, "重试上线");
+        say("⚠ 推送异常：" + ((e && e.message) || e) + "。可点「重试上线」。", "#ffcf8f");
+      });
+    }
+
     btn.addEventListener("click", function () {
+      if (hasToken) { doPush(); return; }
+
       var token = (input.value || "").trim();
       if (!token) { input.focus(); return; }
-      btn.disabled = true;
-      btn.textContent = "校验中…";
-      tip.textContent = "正在校验令牌…";
-      tip.style.opacity = ".9";
+
+      // 阶段 1：校验令牌
+      setBusy(true, "校验中…");
+      say("① 正在校验令牌…");
 
       saveTokenAndVerify(token).then(function (r) {
         if (!r.ok) {
-          btn.disabled = false;
-          btn.textContent = "保存并上线";
-          tip.textContent = "❌ " + r.error;
-          tip.style.opacity = "1";
+          setBusy(false, "保存并上线");
+          say("❌ " + r.error, "#ff9b9b");
           return;
         }
-        remove();
-        emit("publishing", "凭证已保存，正在上线…");
-        // 令牌刚补上，立刻把刚才没推成的数据补推一次
-        flush().then(function (res) {
-          if (res && res.ok) emit("published", "已上线，访问者刷新后可见");
-        });
+        // 阶段 2：推送，成功后按钮切换为「立即上线」模式，可再次复用
+        say("② 令牌有效，已保存。");
+        hasToken = true;
+        input.setAttribute("style", input.getAttribute("style") + ";display:none");
+        // 令牌已存，描述里再提"粘贴令牌"就是错的，改成说明当前状态
+        desc.textContent = "本机当前有：日耗 " + fmtDates(inv.daily) +
+          " ｜ 新过审 " + fmtDates(inv.review) +
+          " ｜ 双周 " + fmtDates(inv.biweekly) + "。正在推送到远端。";
+        doPush();
       });
     });
 
     document.body.appendChild(box);
     // 自动聚焦，省一次点击
-    setTimeout(function () { try { input.focus(); } catch (e) {} }, 60);
+    if (!hasToken) setTimeout(function () { try { input.focus(); } catch (e) {} }, 60);
+    // 结果模式下直接开推，省一次点击
+    if (hasToken && force) setTimeout(doPush, 120);
   }
 
   /** 校验令牌能否真正写入数据仓库，通过才落盘，避免存一个无效值还当成功。 */
@@ -490,6 +581,15 @@ window.AutoPublish = (function () {
     // 所以必须一进页面就判断「本机有数据、却没有凭证」，否则问题依然不可见。
     // 延迟一点，等各页 Store 初始化完、导航渲染完，避免横幅压住首屏内容。
     setTimeout(autoCheck, 1200);
+
+    // URL 手动触发：任何页面加 ?push=1 即可强制推一次并看到结果。
+    // 令牌存好之后横幅不会再自动弹出，没有这个入口就没有任何办法手动催一次上线。
+    try {
+      var q = String(window.location.search || "");
+      if (/[?&]push=1\b/.test(q) || /[?&]push=true\b/.test(q)) {
+        setTimeout(function () { showTokenBanner(true); }, 1400);
+      }
+    } catch (e) { /* 忽略 */ }
   }
 
   /** 首次进入即检查：管理员 + 无凭证 + 本机确有数据 → 弹凭证横幅。 */
