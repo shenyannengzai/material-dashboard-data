@@ -36,7 +36,12 @@ window.AutoPublish = (function () {
   }
 
   function getToken() {
-    try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
+    // 兼用别的入口存下的令牌，避免管理员在不同页面重复粘贴两次
+    try {
+      return localStorage.getItem(TOKEN_KEY)
+        || localStorage.getItem("wb_publish_token_v1")
+        || "";
+    } catch (e) { return ""; }
   }
 
   function isAdmin() {

@@ -2,8 +2,13 @@
  * 访问审批面板（管理员）。
  *
  * 申请人提交 → 消息进入公共队列（ntfy.sh 主题）→ 本面板轮询展示
- * 管理员点「通过」→ 用浏览器内的 GitHub 令牌把 id 写进 data 仓库的 access.json
- *              → 申请人页面读到后自动进入（约 5 秒）
+ * 管理员点「通过」→ ① 结论立即推进队列，申请人页面 5 秒内自动进入（不需要任何令牌）
+ *                ② 再把 id 尽力写进 data 仓库的 access.json，做跨设备/清缓存后的持久化
+ *                   （本机没配令牌时跳过，不影响 ① 生效）
+ *
+ * 之所以不让令牌成为审批的前置条件：
+ *   GitHub 的 secret scanning 会自动撤销出现在公开仓库里的令牌，
+ *   把令牌塞进静态站点会被判为泄露并失效；而队列通道本身已经能完成授权。
  *
  * 公开的 access.json 只存 id 与状态，姓名等个人信息留在本面板的 localStorage。
  */
@@ -66,7 +71,12 @@
   }
 
   function getToken() {
-    try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
+    // 兼用别的入口存下的令牌，避免管理员在不同页面重复粘贴两次
+    try {
+      return localStorage.getItem(TOKEN_KEY)
+        || localStorage.getItem("wb_publish_token_v1")
+        || "";
+    } catch (e) { return ""; }
   }
 
   /* ------------------------------------------------------- 管理员口令登录 */
@@ -181,14 +191,16 @@
     setTimeout(function () { pwdEl.focus(); }, 80);
   }
 
-  /** 未配置发布凭证时给一条明确提示，避免「点了通过没反应」 */
+  /** 未配凭证时的提示：说明审批已可用，只是名单不落盘 */
   function updateHint() {
     var need = !getToken();
     if (need && !el.hint) {
       var bar = document.createElement("div");
-      bar.style.cssText = "margin:0 0 14px;padding:10px 14px;border-radius:10px;background:#fff7e6;" +
-        "color:#ad6800;font-size:13px;line-height:1.6;border:1px solid #ffe7ba";
-      bar.textContent = "首次使用请点右上角「发布凭证」，粘贴一次 GitHub 令牌（只需一次）。没配置令牌时只能看到申请，无法通过或拒绝。";
+      bar.style.cssText = "margin:0 0 14px;padding:10px 14px;border-radius:10px;background:#eef7ee;" +
+        "color:#2f6b33;font-size:13px;line-height:1.6;border:1px solid #cfe8d0";
+      bar.innerHTML = "审批可以直接点「通过」——结果会即时通知申请人，5 秒内自动进入，无需填写任何凭证。" +
+        "<br><span style=\"color:#7a7a7a\">当前未配置发布凭证，授权记录只保存在本机；" +
+        "换设备或清缓存后，「已授权」列表可能不完整。</span>";
       el.body.insertBefore(bar, el.body.firstChild);
       el.hint = bar;
     }
@@ -240,6 +252,33 @@
       });
   }
 
+  /** 只读取远端名单、**不需要令牌**的公开路径（与访客门禁同一套兜底顺序）。
+   *  用来在没配令牌时也能把已授权名单显示出来，避免面板一片空白。 */
+  var PUBLIC_API = "https://api.github.com/repos/" + REPO + "/contents/" + ACCESS_PATH;
+  var PUBLIC_FILE = "https://shenyannengzai.github.io/material-dashboard-data/" + ACCESS_PATH;
+
+  function loadAccessPublic() {
+    if (accessCache && accessCache.public) return Promise.resolve(accessCache);
+    var bust = "?t=" + Date.now();
+    return fetch(PUBLIC_API + "?ref=main&" + bust.slice(1), { cache: "no-store" })
+      .then(readJson)
+      .then(function (file) {
+        var data = JSON.parse(b64decodeUtf8(file.content || ""));
+        if (!Array.isArray(data.entries)) data.entries = [];
+        accessCache = { sha: file.sha, data: data, public: true };
+        return accessCache;
+      })
+      .catch(function () {
+        return fetch(PUBLIC_FILE + bust, { cache: "no-store" })
+          .then(readJson)
+          .then(function (data) {
+            var safe = data && Array.isArray(data.entries) ? data : { entries: [] };
+            accessCache = { sha: null, data: safe, public: true };
+            return accessCache;
+          });
+      });
+  }
+
   function writeAccess(mutator, message) {
     var token = getToken();
     return loadAccess(false).then(function (cache) {
@@ -274,6 +313,19 @@
         at: new Date().toISOString()
       })
     }).then(function (res) { return res.ok; }).catch(function () { return false; });
+  }
+
+  /** 把结论写进远端名单（持久化）。没配令牌时直接跳过——审批本身已经靠队列生效了。 */
+  function persistDecision(id, granted) {
+    if (!getToken()) return Promise.resolve({ skipped: true });
+    var now = new Date().toISOString().slice(0, 19).replace("T", " ");
+    return writeAccess(function (data) {
+      var hit = null;
+      data.entries.forEach(function (e) { if (e.id === id) hit = e; });
+      if (hit) { hit.active = granted; hit.approved_at = now; }
+      else data.entries.push({ id: id, active: granted, approved_at: now });
+    }, (granted ? "通过访问申请 " : "拒绝访问申请 ") + id)
+      .then(function () { return { ok: true }; });
   }
 
   /* ------------------------------------------------------------ 申请队列 */
@@ -400,12 +452,20 @@
     var reqPromise = fetchRequests().catch(function () { return pendingRequests; });
 
     if (!getToken()) {
-      return reqPromise.then(function (list) {
-        pendingRequests = list || [];
-        renderPending([]);
-        renderApproved([]);
-        setTitleCount(pendingRequests.length);
-        status("待审批 " + pendingRequests.length + " 条 · 未配置发布凭证", pendingRequests.length > 0);
+      // 无凭证：名单走公开读取（与访客门禁同一套兜底），审批仍然可用
+      return Promise.all([
+        reqPromise,
+        loadAccessPublic().catch(function () { return accessCache; })
+      ]).then(function (arr) {
+        pendingRequests = arr[0] || [];
+        var cache = arr[1] || accessCache;
+        var entries = currentEntries(cache ? cache.data.entries : []);
+        syncRosterFromQueue();
+        renderPending(entries);
+        renderApproved(entries);
+        var open = openCount(entries);
+        setTitleCount(open);
+        status("待审批 " + open + " 条 · 无需凭证即可审批", false);
       });
     }
 
@@ -418,15 +478,13 @@
     ]).then(function (arr) {
       pendingRequests = arr[0] || [];
       var cache = arr[1] || accessCache;
-      var entries = cache ? cache.data.entries : [];
+      var entries = currentEntries(cache ? cache.data.entries : []);
       syncRosterFromQueue();
       renderPending(entries);
       renderApproved(entries);
-      var open = pendingRequests.filter(function (r) {
-        return !entries.some(function (e) { return e.id === r.id; });
-      });
-      setTitleCount(open.length);
-      status("已连接 · 待审批 " + open.length + " 条", false);
+      var open = openCount(entries);
+      setTitleCount(open);
+      status("已连接 · 待审批 " + open + " 条", false);
     });
   }
 
@@ -435,6 +493,57 @@
   function readHandled() {
     var map = readLS(HANDLED_KEY, {});
     return map && typeof map === "object" ? map : {};
+  }
+
+  /** 本机记录的审批结论（id → { active, at }）。
+   *  没配凭证时远端名单写不进去，靠它让面板立刻反映「已通过/已撤销」，
+   *  同时作为远端名单的本地增量，避免授权在面板上「消失」。 */
+  var DECISION_KEY = "wb_access_decisions_v1";
+
+  function rememberDecision(id, active) {
+    var map = readLS(DECISION_KEY, {});
+    map[id] = { active: active, at: new Date().toISOString() };
+    var keys = Object.keys(map);
+    if (keys.length > 300) {
+      keys.sort(function (a, b) { return (map[a].at || "").localeCompare(map[b].at || ""); });
+      keys.slice(0, keys.length - 300).forEach(function (k) { delete map[k]; });
+    }
+    writeLS(DECISION_KEY, map);
+  }
+
+  /** 远端名单 + 本机结论合并后的条目，本地结论优先（更晚发生） */
+  function currentEntries(remoteEntries) {
+    var remote = remoteEntries;
+    if (!remote) {
+      remote = (accessCache && accessCache.data && accessCache.data.entries) || [];
+    }
+    var local = readLS(DECISION_KEY, {});
+    var byId = {};
+    remote.forEach(function (e) {
+      if (!e || !e.id) return;
+      byId[e.id] = { id: e.id, active: e.active !== false, approved_at: e.approved_at };
+    });
+    Object.keys(local).forEach(function (id) {
+      var d = local[id];
+      if (!d) return;
+      var prev = byId[id] || { id: id };
+      byId[id] = {
+        id: id,
+        active: d.active !== false,
+        approved_at: d.approved_at || prev.approved_at || d.at
+      };
+    });
+    return Object.keys(byId).map(function (k) { return byId[k]; });
+  }
+
+  /** 待审批条数：队列里有、但既没进名单也没被本机处理过的 */
+  function openCount(entries) {
+    var handled = readHandled();
+    var ids = {};
+    (entries || []).forEach(function (e) { ids[e.id] = true; });
+    return (pendingRequests || []).filter(function (r) {
+      return !ids[r.id] && !handled[r.id];
+    }).length;
   }
 
   function markHandled(id, action) {
@@ -478,51 +587,74 @@
 
   function approve(id) {
     if (busy) return;
-    if (!getToken()) { openToken(); toast("请先配置发布凭证", true); return; }
     var req = findRequest(id);
     busy = true;
     status("正在通过 " + id + " …", false);
-    writeAccess(function (data) {
-      var hit = null;
-      data.entries.forEach(function (e) { if (e.id === id) hit = e; });
-      var now = new Date().toISOString().slice(0, 19).replace("T", " ");
-      if (hit) { hit.active = true; hit.approved_at = now; }
-      else data.entries.push({ id: id, active: true, approved_at: now });
-    }, "通过访问申请 " + id).then(function () {
+
+    // ① 队列优先：这一步不需要任何令牌，申请人几秒内就能进
+    notifyApplicant(id, true).then(function (sent) {
+      rememberDecision(id, true);
       if (req) rememberRoster(id, { name: req.name, org: req.org, purpose: req.purpose });
-      notifyApplicant(id, true);
       markHandled(id, "granted");
+      renderPending(currentEntries());
+      renderApproved(currentEntries());
+      setTitleCount(openCount(currentEntries()));
+
+      if (!sent) {
+        // 队列没推上去就等于没授权，必须明说
+        busy = false;
+        status("通过失败：审批通知未送达", true);
+        toast("通知没发出去，请重试（申请人还没收到授权）", true);
+        return;
+      }
+
       toast("已通过 " + id + "，对方约 5 秒后自动进入");
-      busy = false;
-      return refresh();
-    }).catch(function (e) {
-      busy = false;
-      status("操作失败：" + (e.message || e), true);
-      toast("操作失败：" + (e.message || e), true);
+
+      // ② 再尽力写远端名单（跨设备/清缓存后仍有效）。失败不影响已生效的授权。
+      persistDecision(id, true).then(function (r) {
+        busy = false;
+        if (r && r.skipped) {
+          status("已授权 " + id + " · 本机未配凭证，名单未落盘", false);
+        } else {
+          status("已授权 " + id, false);
+          refresh();
+        }
+      }).catch(function (e) {
+        busy = false;
+        status("已授权 " + id + "（名单落盘失败：" + (e.message || e) + "）", true);
+        toast("授权已生效，但名单没写进仓库：" + (e.message || e), true);
+      });
     });
   }
 
   function reject(id) {
     if (busy) return;
-    if (!getToken()) { openToken(); toast("请先配置发布凭证", true); return; }
     if (!window.confirm("确认拒绝 " + id + " 的申请？对方会看到「申请未通过」。")) return;
     busy = true;
     status("正在拒绝 " + id + " …", false);
-    writeAccess(function (data) {
-      var hit = null;
-      data.entries.forEach(function (e) { if (e.id === id) hit = e; });
-      var now = new Date().toISOString().slice(0, 19).replace("T", " ");
-      if (hit) { hit.active = false; hit.approved_at = now; }
-      else data.entries.push({ id: id, active: false, approved_at: now });
-    }, "拒绝访问申请 " + id).then(function () {
-      notifyApplicant(id, false);
+
+    notifyApplicant(id, false).then(function (sent) {
+      rememberDecision(id, false);
       markHandled(id, "denied");
+      renderPending(currentEntries());
+      renderApproved(currentEntries());
+      setTitleCount(openCount(currentEntries()));
+
+      if (!sent) {
+        busy = false;
+        status("拒绝失败：审批通知未送达", true);
+        toast("通知没发出去，请重试", true);
+        return;
+      }
       toast("已拒绝 " + id);
-      busy = false;
-      return refresh();
-    }).catch(function (e) {
-      busy = false;
-      status("操作失败：" + (e.message || e), true);
+
+      persistDecision(id, false).then(function () {
+        busy = false;
+        refresh();
+      }).catch(function (e) {
+        busy = false;
+        status("已拒绝 " + id + "（名单落盘失败：" + (e.message || e) + "）", true);
+      });
     });
   }
 
@@ -530,15 +662,20 @@
     if (busy) return;
     if (!window.confirm("确认撤销 " + id + " 的访问权限？对方下次打开需要重新申请。")) return;
     busy = true;
-    writeAccess(function (data) {
-      data.entries.forEach(function (e) { if (e.id === id) e.active = false; });
-    }, "撤销访问授权 " + id).then(function () {
-      toast("已撤销 " + id);
-      busy = false;
-      return refresh();
-    }).catch(function (e) {
-      busy = false;
-      status("操作失败：" + (e.message || e), true);
+
+    // 本机先记下撤销，切页即可生效；远端名单如果写不了，至少通知已经发出
+    rememberDecision(id, false);
+    notifyApplicant(id, false).then(function () {
+      renderApproved(currentEntries());
+      persistDecision(id, false).then(function (r) {
+        busy = false;
+        toast(r && r.skipped ? "已撤销 " + id + "（本机尚未配凭证，仅本机生效）" : "已撤销 " + id);
+        refresh();
+      }).catch(function (e) {
+        busy = false;
+        status("操作失败：" + (e.message || e), true);
+        toast("撤销失败：" + (e.message || e), true);
+      });
     });
   }
 
@@ -554,7 +691,15 @@
 
   function saveToken() {
     var token = (el.tokenInput.value || "").trim();
-    if (!token) { toast("请填写令牌", true); return; }
+    if (!token) {
+      // 允许清空：清掉即回到「只靠队列审批」的模式
+      try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* 忽略 */ }
+      accessCache = null;
+      el.tokenModal.hidden = true;
+      toast("已清除凭证，审批仍可正常使用");
+      refresh();
+      return;
+    }
     try { localStorage.setItem(TOKEN_KEY, token); } catch (e) { /* 忽略 */ }
     accessCache = null;
     el.tokenResult.hidden = false;
@@ -562,6 +707,7 @@
     loadAccess(true).then(function () {
       el.tokenResult.textContent = "✅ 凭证可用，已保存";
       el.tokenModal.hidden = true;
+      toast("名单落盘已启用");
       refresh();
     }).catch(function (e) {
       el.tokenResult.textContent = "❌ " + (e.message || e);

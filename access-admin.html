@@ -6,7 +6,7 @@
   <title>汽水创意数据看板 · 访问审批</title>
   <link rel="stylesheet" href="css/style.css?v=38">
   <script>window.WB_SKIP_ACCESS_GATE = true; window.WB_NO_ADMIN_NAV = true;</script>
-  <script src="js/access-gate.js?v=7"></script>
+  <script src="js/access-gate.js?v=8"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -48,7 +48,7 @@
           </div>
           <div class="context-right">
             <button id="clearBtn" class="btn btn-ghost" type="button" title="把当前待审批列表标记为已处理（不影响队列本身）">清理列表</button>
-            <button id="tokenBtn" class="btn btn-ghost" type="button" title="配置写入数据仓库的令牌">发布凭证</button>
+            <button id="tokenBtn" class="btn btn-ghost" type="button" title="可选：让授权名单落盘到数据仓库（跨设备保留）">名单落盘</button>
             <button id="refreshBtn" class="btn btn-ghost" type="button">立即刷新</button>
           </div>
         </div>
@@ -101,14 +101,14 @@
     </footer>
   </div>
 
-  <!-- 发布凭证弹窗 -->
+  <!-- 名单落盘（可选）弹窗 -->
   <div id="tokenModal" class="modal" hidden>
     <div class="modal-backdrop" data-close-token></div>
     <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="tokenTitle">
       <div class="modal-header">
         <div>
-          <h2 id="tokenTitle">发布凭证</h2>
-          <p>用于把授权名单写入数据仓库，只保存在你自己的浏览器</p>
+          <h2 id="tokenTitle">名单落盘（可选）</h2>
+          <p>审批本身不需要这一步，填了才能让授权记录跨设备保留</p>
         </div>
         <button class="icon-btn" type="button" data-close-token aria-label="关闭">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -117,13 +117,16 @@
         </button>
       </div>
       <div class="modal-body">
+        <p class="share-note" style="margin:0 0 12px">
+          不填也能审批：点「通过」后申请人 5 秒内自动进入。填写后，授权名单会同时写入数据仓库，
+          换电脑或清理浏览器缓存也不会丢。
+        </p>
         <label class="field">
-          <span class="field-label">GitHub 令牌（repo 权限）</span>
-          <input id="tokenInput" class="input" type="password" placeholder="ghp_…" autocomplete="off">
+          <span class="field-label">GitHub 令牌（仅 Contents 写权限）</span>
+          <input id="tokenInput" class="input" type="password" placeholder="github_pat_… 或 ghp_…" autocomplete="off">
         </label>
         <p class="share-note" style="margin-top:12px">
-          令牌只存本机，不会随页面分享出去。审批时用它把名单提交到数据仓库，
-          访客页面几秒内即可读到。
+          令牌只存本机，不会随页面分享出去。建议使用只授权本仓库、只有 Contents 读写权限的细粒度令牌。
         </p>
         <p id="tokenResult" class="share-note" style="margin-top:8px" hidden></p>
       </div>
@@ -137,7 +140,7 @@
   <div id="toast" class="toast" hidden></div>
 
   <script src="js/share.js?v=15"></script>
-  <script src="js/auto-publish.js?v=3"></script>
-  <script src="js/access-admin.js?v=3"></script>
+  <script src="js/auto-publish.js?v=4"></script>
+  <script src="js/access-admin.js?v=4"></script>
 </body>
 </html>

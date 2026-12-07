@@ -282,6 +282,19 @@
         document.documentElement.classList.add("access-granted");
         return true;
       }
+      // 队列授权、但名单还没同步到：再问一次队列，别让已通过的人被踢回申请表单
+      if (grant.viaQueue) {
+        return fetchDecision(grant.id).then(function (verdict) {
+          if (verdict && verdict.ok) {
+            document.documentElement.classList.add("access-granted");
+            return true;
+          }
+          clearKey(GRANT_KEY);
+          lock();
+          showForm("你的访问授权已被管理员撤销。如需继续查看，请重新提交申请。");
+          return false;
+        });
+      }
       clearKey(GRANT_KEY);
       lock();
       showForm("本机没有有效的访问授权，请重新提交申请。");
@@ -595,7 +608,11 @@
         name: pending.name,
         org: pending.org,
         role: "member",
-        granted_at: new Date().toISOString()
+        granted_at: new Date().toISOString(),
+        // 打上队列授权的标记：管理员点「通过」时结论先走队列，
+        // 远端名单可能还没来得及落盘。带这个标记的授权在后台核对时
+        // 不能因为「名单里查不到」就被判成无权，否则跳一次页就被踢回申请表单。
+        viaQueue: true
       });
       return true;
     }
