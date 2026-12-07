@@ -166,6 +166,8 @@
             <a class="side-link" href="gold-insight.html">金币洞察</a>
             <a class="side-link side-link-active" href="non-gold-insight.html">非金币洞察</a>
             <a class="side-link" href="youmi-new-insight.html">有米云新增洞察</a>
+            <a class="side-link" href="music-charts.html">音乐榜单</a>
+            <a class="side-link" href="hot-topics.html">热点推送</a>
           </nav>
         </div>
         <div class="sidebar-bottom">
@@ -195,13 +197,7 @@
           </div>
         </div>
 
-        <!-- 页面内导航：近7天单曲 TOP10 / 音乐榜单 -->
-        <div class="tabs insight-tabs" role="tablist">
-          <button class="tab tab-active" type="button" data-insight-tab="single" role="tab" aria-selected="true">近7天单曲 TOP10</button>
-          <button class="tab" type="button" data-insight-tab="charts" role="tab" aria-selected="false">音乐榜单</button>
-        </div>
-
-        <!-- 第一页：近7天单曲 TOP10 -->
+        <!-- 近7天单曲 TOP10（音乐榜单已独立为单独模块，见侧边栏「创意灵感」分组） -->
         <div class="tab-content" data-insight-panel="single">
           <section class="module-slot">
             <div class="card rule-card">
@@ -233,42 +229,6 @@
           </section>
         </div>
 
-        <!-- 第二页：音乐榜单（五平台总榜 / 飙升榜，近七天） -->
-        <div class="tab-content" data-insight-panel="charts" hidden>
-          <section class="module-slot">
-            <div class="card rule-card">
-              <div class="card-body">
-                <div class="rule-head">
-                  <span class="rule-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                      <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
-                    </svg>
-                  </span>
-                  <strong>音乐榜单说明</strong>
-                </div>
-                <div class="rule-points">
-                  <span>覆盖<b>汽水音乐 / QQ音乐 / 网易云音乐 / 酷狗音乐 / 抖音音乐</b>五平台</span>
-                  <span>每个平台含<b>总榜</b>与<b>飙升榜</b>，各取前十首</span>
-                  <span>抖音飙升榜暂以<b>汽水新歌榜</b>（抖音官方音乐平台）代替</span>
-                  <span>展示近七天（含当日）数据，<b>每日 9:00 自动更新</b></span>
-                  <span>点击<b>歌曲名</b>可在页面内试听，少数版权歌曲跳转平台收听</span>
-                </div>
-                <p class="rule-foot" id="chartRuleExample">—</p>
-              </div>
-            </div>
-          </section>
-          <section class="module-slot">
-            <div class="card">
-              <div class="card-head">
-                <div><h2>音乐榜单</h2><p>五大平台各自的总榜与飙升榜 · 近七天</p></div>
-              </div>
-              <div class="card-body">
-                <div id="platformTabs" class="tabs platform-tabs" role="tablist" aria-label="音乐平台次级导航"></div>
-                <div id="chartBody"></div>
-              </div>
-            </div>
-          </section>
-        </div>
       </main>
     </div>
 

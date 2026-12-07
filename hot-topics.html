@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>汽水创意数据看板 · 热点推送</title>
+  <link rel="stylesheet" href="css/style.css?v=41">
+  <style>
+    /* 热点卡片：左侧封面 + 右侧信息，点击整卡跳转抖音 */
+    .topic-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:14px; }
+    .topic-card { position:relative; display:flex; gap:12px; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--surface,#fff); text-decoration:none; color:inherit; transition:box-shadow .18s, border-color .18s, transform .18s; }
+    .topic-card:hover { border-color:var(--primary); box-shadow:0 8px 24px rgba(15,23,42,.10); transform:translateY(-1px); }
+    .topic-cover { flex:0 0 76px; width:76px; height:76px; border-radius:9px; overflow:hidden; background:#eef2f7; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:20px; }
+    .topic-cover img { width:100%; height:100%; object-fit:cover; display:block; }
+    .topic-main { min-width:0; flex:1; display:flex; flex-direction:column; gap:6px; }
+    .topic-word { font-size:14px; font-weight:600; line-height:1.45; color:var(--text); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    .topic-card:hover .topic-word { color:var(--primary); }
+    .topic-meta { display:flex; flex-wrap:wrap; gap:8px; font-size:12px; color:var(--text-soft); }
+    .topic-meta b { font-weight:600; color:var(--text); }
+    .topic-tags { display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; }
+    .topic-tag { padding:2px 7px; border-radius:5px; background:#f1f5f9; color:var(--text-soft); font-size:11px; line-height:1.6; }
+    .topic-rank { position:absolute; top:10px; right:10px; min-width:20px; height:20px; padding:0 5px; border-radius:6px; background:rgba(15,23,42,.06); color:var(--text-soft); font-size:11px; font-weight:600; display:flex; align-items:center; justify-content:center; }
+    .topic-rank.hot { background:#fee2e2; color:#b91c1c; }
+    .topic-section-title { display:flex; align-items:center; gap:8px; margin:0 0 12px; font-size:13px; font-weight:600; color:var(--text); }
+    .topic-section-title .dot { width:6px; height:6px; border-radius:50%; background:var(--primary); }
+    .topic-section-title .count { font-weight:400; color:var(--muted); font-size:12px; }
+    /* 抖音热歌榜：紧凑列表 + 可试听 */
+    .dy-song-row { display:flex; align-items:center; gap:10px; padding:9px 2px; border-bottom:1px solid var(--border); }
+    .dy-song-row:last-child { border-bottom:0; }
+    .dy-song-rank { flex:0 0 22px; text-align:center; font-size:12px; font-weight:600; color:var(--muted); }
+    .dy-song-rank.top { color:#dc2626; }
+    .dy-song-cover { flex:0 0 36px; width:36px; height:36px; border-radius:7px; overflow:hidden; background:#eef2f7; }
+    .dy-song-cover img { width:100%; height:100%; object-fit:cover; display:block; }
+    .dy-song-info { min-width:0; flex:1; }
+    .dy-song-title { font-size:13px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .dy-song-artist { font-size:11px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .dy-song-play { flex:0 0 auto; display:inline-flex; align-items:center; gap:4px; padding:4px 9px; border:1px solid var(--border); border-radius:7px; background:transparent; color:var(--primary); font-size:11px; cursor:pointer; text-decoration:none; }
+    .dy-song-play:hover { background:#f8fafc; }
+    .topic-empty { padding:26px 12px; text-align:center; color:var(--muted); font-size:13px; line-height:1.9; }
+    .topic-empty strong { display:block; margin-bottom:6px; color:var(--text); font-size:14px; }
+    /* 试听浮层沿用音乐榜单的样式 */
+    .song-preview-overlay { position:fixed; inset:0; z-index:1200; display:flex; align-items:center; justify-content:center; padding:24px; background:rgba(15,23,42,.45); }
+    .song-preview-overlay[hidden] { display:none; }
+    .song-preview-panel { width:min(460px,100%); padding:22px 24px; border:1px solid var(--border); border-radius:16px; background:var(--surface,#fff); box-shadow:0 20px 60px rgba(15,23,42,.22); }
+    .song-preview-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    .song-preview-head strong { font-size:14px; color:var(--text); }
+    .song-preview-close { width:30px; height:30px; border:1px solid var(--border); border-radius:8px; background:transparent; color:var(--text-soft); font-size:18px; line-height:1; cursor:pointer; }
+    .song-preview-close:hover { background:#f1f5f9; }
+    .song-preview-info { margin:16px 0 12px; }
+    .song-preview-info strong { display:block; font-size:16px; color:var(--text); line-height:1.5; }
+    .song-preview-info span { display:block; margin-top:4px; font-size:12px; color:var(--text-soft); }
+    .song-preview-player audio { display:block; width:100%; }
+    .song-preview-tip { margin-top:8px; font-size:12px; color:var(--muted); }
+    .song-preview-actions { margin-top:16px; display:flex; justify-content:flex-end; gap:8px; }
+    .song-preview-link { display:inline-flex; align-items:center; gap:6px; padding:8px 14px; border-radius:9px; background:var(--primary); color:#fff; font-size:13px; text-decoration:none; }
+    .song-preview-link:hover { filter:brightness(1.06); }
+    .song-preview-link.ghost { background:transparent; border:1px solid var(--border); color:var(--text); }
+  </style>
+  <script src="js/access-gate.js?v=10"></script>
+  <!-- 首屏防跳：在首次绘制前定好侧边栏展开状态（不依赖外部文件） -->
+  <script>
+(function () {
+  // 首屏定态：浏览器第一次绘制侧边栏之前就把「哪个模块展开」定死。
+  var root = document.documentElement;
+  root.className += " nav-no-anim";
+  var KEY = "wb_dashboard_nav_open_v1";
+
+  function apply() {
+    var saved = null;
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) { var a = JSON.parse(raw); if (Array.isArray(a)) saved = a; }
+    } catch (e) {}
+    var groups = document.querySelectorAll(".side-module-group");
+    var active = document.querySelector(".side-link-active");
+    var activeGroup = active && active.closest ? active.closest(".side-module-group") : null;
+    Array.prototype.forEach.call(groups, function (g) {
+      var nav = g.querySelector(".side-nav.side-subnav");
+      var btn = g.querySelector(".side-module-toggle-head");
+      if (!nav) return;
+      var id = nav.id || "";
+      var open = (g === activeGroup) || (!!saved && saved.indexOf(id) !== -1);
+      if (open) {
+        g.classList.add("side-module-open");
+        nav.hidden = false;
+        if (btn) btn.setAttribute("aria-expanded", "true");
+      } else {
+        g.classList.remove("side-module-open");
+        nav.hidden = true;
+        if (btn) btn.setAttribute("aria-expanded", "false");
+      }
+    });
+    root.classList.remove("nav-no-anim");
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", apply);
+  } else {
+    apply();
+  }
+})();
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <img src="assets/qishui-logo.jpg?v=2" alt="" width="40" height="40" style="width:40px;height:40px;object-fit:contain;display:block;">
+        </div>
+        <div class="brand-text">
+          <h1>汽水创意数据看板</h1>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="topbar-primary">
+          <button class="btn btn-share btn-sm" type="button" data-copy-share="hot-topics.html" title="复制包含访问码的完整链接，粘贴到飞书即可分享">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
+              <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>
+            </svg>
+            分享链接
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <aside class="sidebar" aria-label="数据模块导航">
+        <div class="sidebar-title">数据模块</div>
+        <div class="side-module side-module-group">
+          <div class="side-module-head">
+          <button class="side-module-toggle-head" type="button" aria-expanded="false" aria-controls="nav-creative">
+            <span class="side-module-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 11.5 12 4l9 7.5"/>
+                <path d="M5.5 10.5V20h13v-9.5"/>
+                <path d="M10 20v-6h4v6"/>
+              </svg>
+            </span>
+            <span class="side-module-meta"><strong>创意数据</strong></span>
+            <svg class="side-module-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+          <nav id="nav-creative" class="side-nav side-subnav" aria-label="创意数据功能" hidden>
+            <a class="side-link" href="project-summary.html">数据概览</a>
+            <a class="side-link" href="layer-data.html">创意分层数据</a>
+            <a class="side-link" href="top500-share.html">大盘top份额占比</a>
+          </nav>
+        </div>
+        <div class="side-module side-module-group">
+          <div class="side-module-head">
+          <button class="side-module-toggle-head" type="button" aria-expanded="false" aria-controls="nav-dashboard">
+            <span class="side-module-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="8" height="7" rx="2"/>
+                <rect x="13" y="4" width="8" height="7" rx="2"/>
+                <rect x="3" y="14" width="8" height="7" rx="2"/>
+                <path d="M16 14v7m-3.5-3.5h7"/>
+              </svg>
+            </span>
+            <span class="side-module-meta"><strong>投创每日互通</strong></span>
+            <svg class="side-module-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+          <nav id="nav-dashboard" class="side-nav side-subnav" aria-label="投创每日互通看板" hidden>
+            <a class="side-link" href="top20.html">每日 TOP20 追踪</a>
+            <a class="side-link" href="material-review.html">每日新过审素材</a>
+            <a class="side-link" href="biweekly.html">双周新素材 2000+</a>
+          </nav>
+        </div>
+        <div class="side-module side-module-group side-module-open">
+          <div class="side-module-head">
+          <button class="side-module-toggle-head" type="button" aria-expanded="true" aria-controls="nav-insight">
+            <span class="side-module-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 3v18M3 12h18"/>
+              </svg>
+            </span>
+            <span class="side-module-meta"><strong>创意洞察</strong></span>
+            <svg class="side-module-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </button>
+        </div>
+          <nav id="nav-insight" class="side-nav side-subnav" aria-label="创意洞察功能">
+            <a class="side-link" href="gold-insight.html">金币洞察</a>
+            <a class="side-link" href="non-gold-insight.html">非金币洞察</a>
+            <a class="side-link" href="youmi-new-insight.html">有米云新增洞察</a>
+            <a class="side-link" href="music-charts.html">音乐榜单</a>
+            <a class="side-link side-link-active" href="hot-topics.html">热点推送</a>
+          </nav>
+        </div>
+        <div class="sidebar-bottom">
+          <nav class="side-nav side-standalone" aria-label="工具">
+            <a class="side-link" href="data-rule-editor.html">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h16M4 12h16M4 17h10"/>
+                <circle cx="18" cy="17" r="2.2"/>
+              </svg>
+              取数逻辑修改器
+            </a>
+          </nav>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="context-bar">
+          <div class="context-left"><span id="lastUpdated">—</span></div>
+          <div class="context-right">
+            <span id="syncBadge" class="sync-badge sync-cloud" title="数据每日 9:00 自动更新">
+              <span class="sync-dot"></span><span id="syncBadgeText">每日更新</span>
+            </span>
+          </div>
+        </div>
+
+        <section class="module-slot">
+          <div class="card rule-card">
+            <div class="card-body">
+              <div class="rule-head">
+                <span class="rule-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+                  </svg>
+                </span>
+                <strong>热点推送说明</strong>
+              </div>
+              <div class="rule-points">
+                <span>每日 <b>9:00</b> 自动扫描抖音热榜，筛出<b>与音乐相关</b>的热点话题</span>
+                <span>抖音没有「音乐」分类，按<b>音乐词库 + 歌手库</b>匹配，命中词会标在卡片上</span>
+                <span>点击卡片直接打开<b>抖音对应热点页</b>，方便看原视频找创作方向</span>
+                <span>下方附<b>抖音热歌榜</b>，可直接试听，判断当下流行听感</span>
+              </div>
+              <p class="rule-foot" id="hotRuleExample">—</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="module-slot">
+          <div class="card">
+            <div class="card-head">
+              <div><h2>抖音音乐热点</h2><p>从抖音综合热榜中筛出与音乐相关的热点与话题</p></div>
+            </div>
+            <div class="card-body">
+              <div id="topicBody"><div class="topic-empty">正在加载热点数据…</div></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="module-slot">
+          <div class="card">
+            <div class="card-head">
+              <div><h2>抖音热歌榜</h2><p>当下抖音站内最热歌曲 · 可点击试听</p></div>
+            </div>
+            <div class="card-body">
+              <div id="dyMusicBody"><div class="topic-empty">正在加载…</div></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <footer class="footer">
+      <span>数据每日 9:00 自动更新 · 分享链接即可查看</span>
+      <span>热点与榜单来源：抖音</span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <div id="songPreview" class="song-preview-overlay" hidden>
+    <div class="song-preview-panel" role="dialog" aria-modal="true" aria-label="歌曲预览">
+      <div class="song-preview-head">
+        <strong>歌曲预览</strong>
+        <button id="songPreviewClose" class="song-preview-close" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="song-preview-info">
+        <strong id="songPreviewTitle">—</strong>
+        <span id="songPreviewArtist">—</span>
+      </div>
+      <div id="songPreviewPlayer"></div>
+      <p id="songPreviewTip" class="song-preview-tip" hidden>当前歌曲暂不支持站内试听，可前往抖音收听。</p>
+      <div class="song-preview-actions">
+        <a id="songPreviewLink" class="song-preview-link ghost" href="#" target="_blank" rel="noopener noreferrer">抖音搜索 ↗</a>
+        <a id="songPreviewPlay" class="song-preview-link" href="#" target="_blank" rel="noopener noreferrer">打开抖音歌曲页 ↗</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/seed-data.js?v=11"></script>
+  <script src="js/snapshot.js?v=7"></script>
+  <script src="js/date-picker.js?v=11"></script>
+  <script src="js/share.js?v=15"></script>
+  <script src="js/auto-publish.js?v=12"></script>
+  <script src="js/hot-topics.js?v=1"></script>
+</body>
+</html>
