@@ -162,14 +162,21 @@
    *  保证转发出去的永远是同一个可用地址。
    *
    *  路径也只取文件名再拼接，避免项目站点子路径 /material-dashboard-data
-   *  与当前 pathname 重复叠加。 */
-  function fullLink(page) {
+   *  与当前 pathname 重复叠加。
+   *
+   *  2026-12-08 新增 publicOnly 参数（页面上用 data-public-share="1" 开启）：
+   *  公开看板（song-picks-board.html）本身免授权，链接里不该再挂 sharecode。
+   *  挂着码转发有两个坏处：① 对方看到一长串乱码似的参数，会以为需要申请；
+   *  ② sharecode 是我们的访客凭据，公开页面上散播等于把门禁码贴在墙上。
+   *  所以公开模式下只拼域名 + 文件名，干净地址。 */
+  function fullLink(page, publicOnly) {
     // 目标文件名优先级：显式传入 > 当前页面文件名 > index.html
     var name = page;
     if (!name) {
       var m = String(window.location.pathname || "").match(/\/([^\/?#]+\.html)$/i);
       name = m ? m[1] : "index.html";
     }
+    if (publicOnly) return PUBLIC_ORIGIN + "/" + name;
     return PUBLIC_ORIGIN + "/" + name + "?sharecode=" + encodeURIComponent(shareCode);
   }
 
@@ -242,13 +249,17 @@
   function bindCopyButtons() {
     Array.prototype.forEach.call(document.querySelectorAll("[data-copy-share]"), function (btn) {
       btn.addEventListener("click", function () {
-        var link = fullLink(btn.getAttribute("data-copy-share") || "");
+        // data-public-share="1"：公开看板，复制不带访问码的干净链接
+        var isPublic = btn.getAttribute("data-public-share") === "1";
+        var link = fullLink(btn.getAttribute("data-copy-share") || "", isPublic);
         var result = copyInstant(link);
         // 提示里带上域名，方便一眼确认复制的是新地址而非旧域名
         var host = (link.split("/")[2] || "");
 
         if (result === true) {
-          toast("已复制新地址（" + host + "），粘贴到飞书即可分享");
+          toast(isPublic
+            ? "已复制公开链接（" + host + "），任何人打开即可查看"
+            : "已复制新地址（" + host + "），粘贴到飞书即可分享");
           flashButton(btn, true);
         } else if (result === "async") {
           // 异步路径的提示由 copyInstant 内部负责

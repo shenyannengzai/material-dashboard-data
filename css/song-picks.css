@@ -1,0 +1,262 @@
+/**
+ * 选歌灵感页样式（内部版 song-picks.html 与独立看板 song-picks-board.html 共用）
+ *
+ * 2026-12-08：原先这段样式内联在 song-picks.html 的 <style> 里。
+ * 独立看板要做成第二份页面，如果各自维护一份 255 行内联样式，
+ * 后续改样式必然只改一处、另一处悄悄漂移，所以抽成共用文件。
+ */
+/* ================= 顶部页签导航（页面第一屏最上方） ================= */
+.picks-topnav {
+  display:flex; gap:4px; margin:0 0 18px; padding:4px;
+  border:1px solid var(--border); border-radius:11px;
+  background:var(--surface-soft,#f8fafc);
+}
+.picks-topnav .picks-nav-btn {
+  flex:1; display:flex; align-items:center; justify-content:center; gap:7px;
+  padding:10px 14px; border:0; border-radius:8px; background:transparent;
+  color:var(--text-soft); font-size:13px; font-weight:600; font-family:inherit;
+  cursor:pointer; transition:background .16s, color .16s, box-shadow .16s;
+}
+.picks-topnav .picks-nav-btn:hover { background:rgba(37,99,235,.06); color:var(--primary); }
+.picks-topnav .picks-nav-btn.is-active {
+  background:var(--primary); color:#fff; box-shadow:0 1px 3px rgba(37,99,235,.25);
+}
+.picks-topnav .picks-nav-btn.is-active:hover { background:var(--primary); color:#fff; }
+.picks-nav-count { font-size:11px; font-weight:600; opacity:.75; }
+
+/* ================= 今日首选 5 首（核心区，可试听） ================= */
+.lead-line { margin:0 0 16px; padding:11px 14px; border-left:3px solid var(--primary);
+  border-radius:0 8px 8px 0; background:rgba(37,99,235,.05);
+  font-size:13px; line-height:1.75; font-weight:600; color:var(--text); }
+
+/* 5 首首选：默认 5 列等宽，一行排满，不留孤零零的第 5 张 */
+.pick-cards { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:11px; }
+@media (max-width:1280px) { .pick-cards { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media (max-width:900px)  { .pick-cards { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+.pick-card {
+  position:relative; display:flex; flex-direction:column;
+  border:1px solid var(--border); border-radius:12px; background:var(--surface,#fff);
+  overflow:hidden; transition:border-color .18s, box-shadow .18s;
+}
+.pick-card:hover { border-color:#bfdbfe; box-shadow:0 6px 20px rgba(15,23,42,.08); }
+.pick-card-rank {
+  position:absolute; top:10px; left:10px; z-index:2;
+  width:22px; height:22px; border-radius:6px;
+  background:rgba(15,23,42,.55); color:#fff;
+  font-size:11px; font-weight:700; display:flex; align-items:center; justify-content:center;
+  backdrop-filter:blur(4px);
+}
+.pick-card-rank.top { background:var(--primary); }
+.pick-card-body { padding:12px 13px; display:flex; flex-direction:column; gap:9px; flex:1; }
+
+.pick-card-title {
+  font-size:14px; font-weight:600; line-height:1.45; color:var(--text);
+  padding-left:26px; min-height:20px;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
+.pick-card-artist { font-size:12px; color:var(--text-soft); padding-left:26px; margin-top:-4px; }
+
+.pick-card-metrics { display:flex; gap:10px; font-size:11px; color:var(--text-soft); }
+.pick-card-metrics b { display:block; font-size:12px; font-weight:600; color:var(--text); font-variant-numeric:tabular-nums; }
+.pick-card-metrics span { display:block; margin-bottom:1px; }
+
+.pick-card-score-row { display:flex; align-items:center; gap:8px; }
+.pick-card-score { font-size:15px; font-weight:700; color:var(--primary); font-variant-numeric:tabular-nums; }
+.pick-card-bar { flex:1; height:5px; border-radius:3px; background:#eef2f7; overflow:hidden; }
+.pick-card-bar i { display:block; height:100%; border-radius:3px; background:var(--primary); }
+
+.pick-card-tags { display:flex; flex-wrap:wrap; gap:5px; }
+.tier { display:inline-block; padding:1px 6px; border-radius:5px; font-size:10.5px; line-height:1.7; }
+.tier.share { background:#fee2e2; color:#b91c1c; }
+.tier.collect { background:#dbeafe; color:#1d4ed8; }
+.tier.rise { background:#dcfce7; color:#15803d; }
+.tier.both { background:#fef3c7; color:#92400e; }
+
+.pick-card-actions { display:flex; gap:7px; margin-top:auto; padding-top:2px; }
+.pick-play-btn {
+  flex:1; display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  padding:7px 10px; border:0; border-radius:8px; background:var(--primary); color:#fff;
+  font-size:12px; font-weight:600; font-family:inherit; cursor:pointer;
+  transition:filter .16s;
+}
+.pick-play-btn:hover { filter:brightness(1.08); }
+.pick-play-btn:disabled { background:#e2e8f0; color:var(--muted); cursor:not-allowed; filter:none; }
+.pick-play-btn svg { width:11px; height:11px; }
+.pick-open-btn {
+  display:inline-flex; align-items:center; justify-content:center; gap:4px;
+  padding:7px 10px; border:1px solid var(--border); border-radius:8px;
+  background:var(--surface,#fff); color:var(--text-soft);
+  font-size:12px; font-weight:600; text-decoration:none; white-space:nowrap;
+}
+.pick-open-btn:hover { border-color:var(--primary); color:var(--primary); }
+
+/* ================= 当日创意构思 ================= */
+.idea-item { padding:15px 0; border-bottom:1px dashed var(--border); }
+.idea-item:first-child { padding-top:4px; }
+.idea-item:last-child { border-bottom:0; padding-bottom:2px; }
+.idea-head { display:flex; align-items:flex-start; gap:9px; }
+.idea-num { flex:0 0 21px; width:21px; height:21px; border-radius:6px;
+  background:#e0e7ff; color:#3730a3; font-size:11px; font-weight:700;
+  display:flex; align-items:center; justify-content:center; margin-top:1px; }
+.idea-title { font-size:13.5px; font-weight:600; color:var(--text); line-height:1.5; }
+.idea-row { margin:9px 0 0 30px; font-size:12.5px; line-height:1.8; color:var(--text-soft); }
+.idea-label { display:inline-block; min-width:34px; padding:1px 6px; margin-right:7px;
+  border-radius:4px; font-size:11px; font-weight:600; }
+.idea-label.why { background:#eff6ff; color:#1d4ed8; }
+.idea-label.how { background:#f0fdf4; color:#15803d; }
+.idea-songs { margin:9px 0 0 30px; display:flex; flex-wrap:wrap; gap:6px; }
+.idea-song { padding:3px 9px; border:1px solid var(--border); border-radius:7px;
+  background:var(--surface,#fff); font-size:11.5px; color:var(--text); }
+
+/* ================= 热点追踪 ================= */
+.topic-subnav { display:flex; gap:4px; margin:0 0 16px; padding:4px;
+  border:1px solid var(--border); border-radius:10px; background:var(--surface-soft,#f8fafc); }
+.topic-subnav button { flex:1; padding:8px 12px; border:0; border-radius:7px;
+  background:transparent; color:var(--text-soft); font-size:12.5px; font-weight:600;
+  font-family:inherit; cursor:pointer; transition:background .16s, color .16s; }
+.topic-subnav button:hover { background:rgba(37,99,235,.06); color:var(--primary); }
+.topic-subnav button.is-active { background:var(--primary); color:#fff; }
+
+.topic-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:14px; }
+.topic-card { position:relative; display:flex; gap:12px; padding:12px;
+  border:1px solid var(--border); border-radius:12px; background:var(--surface,#fff);
+  text-decoration:none; color:inherit;
+  transition:box-shadow .18s, border-color .18s, transform .18s; }
+.topic-card:hover { border-color:var(--primary); box-shadow:0 8px 24px rgba(15,23,42,.10); transform:translateY(-1px); }
+.topic-cover { flex:0 0 74px; width:74px; height:74px; border-radius:9px; overflow:hidden;
+  background:#eef2f7; display:flex; align-items:center; justify-content:center;
+  color:var(--muted); font-size:20px; }
+.topic-cover img { width:100%; height:100%; object-fit:cover; display:block; }
+.topic-main { min-width:0; flex:1; display:flex; flex-direction:column; gap:6px; }
+.topic-word { font-size:13.5px; font-weight:600; line-height:1.45; color:var(--text);
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.topic-card:hover .topic-word { color:var(--primary); }
+.topic-meta { display:flex; flex-wrap:wrap; gap:8px; font-size:11.5px; color:var(--text-soft); }
+.topic-meta b { font-weight:600; color:var(--text); }
+.topic-tags { display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; }
+.topic-tag { padding:2px 7px; border-radius:5px; background:#f1f5f9;
+  color:var(--text-soft); font-size:10.5px; line-height:1.6; }
+.topic-rank { position:absolute; top:10px; right:10px; min-width:20px; height:20px;
+  padding:0 5px; border-radius:6px; background:rgba(15,23,42,.06);
+  color:var(--text-soft); font-size:11px; font-weight:600;
+  display:flex; align-items:center; justify-content:center; }
+.topic-rank.hot { background:#fee2e2; color:#b91c1c; }
+.day-badge { display:inline-block; padding:1px 7px; border-radius:5px;
+  background:#fef3c7; color:#92400e; font-size:11px; font-weight:600; }
+.sec-title { display:flex; align-items:center; gap:8px; margin:0 0 12px;
+  font-size:13px; font-weight:600; color:var(--text); }
+.sec-title .dot { width:6px; height:6px; border-radius:50%; background:var(--primary); }
+.sec-title .count { font-weight:400; color:var(--muted); font-size:12px; }
+
+/* ================= 空状态 ================= */
+.topic-empty { padding:26px 12px; text-align:center; color:var(--muted); font-size:13px; line-height:1.9; }
+.topic-empty strong { display:block; margin-bottom:6px; color:var(--text); font-size:14px; }
+
+/* ================= 试听浮层 ================= */
+.song-preview-overlay { position:fixed; inset:0; z-index:1200; display:flex;
+  align-items:center; justify-content:center; padding:24px; background:rgba(15,23,42,.45); }
+.song-preview-overlay[hidden] { display:none; }
+.song-preview-panel { width:min(460px,100%); padding:22px 24px;
+  border:1px solid var(--border); border-radius:16px; background:var(--surface,#fff);
+  box-shadow:0 20px 60px rgba(15,23,42,.22); }
+.song-preview-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.song-preview-head strong { font-size:14px; color:var(--text); }
+.song-preview-close { width:30px; height:30px; border:1px solid var(--border);
+  border-radius:8px; background:transparent; color:var(--text-soft);
+  font-size:18px; line-height:1; cursor:pointer; }
+.song-preview-close:hover { background:#f1f5f9; }
+.song-preview-info { margin:16px 0 12px; }
+.song-preview-info strong { display:block; font-size:16px; color:var(--text); line-height:1.5; }
+.song-preview-info span { display:block; margin-top:4px; font-size:12px; color:var(--text-soft); }
+.song-preview-player audio { display:block; width:100%; }
+.song-preview-tip { margin-top:8px; font-size:12px; color:var(--muted); }
+.song-preview-actions { margin-top:16px; display:flex; justify-content:flex-end; gap:8px; }
+.song-preview-link { display:inline-flex; align-items:center; gap:6px;
+  padding:8px 14px; border-radius:9px; background:var(--primary); color:#fff;
+  font-size:13px; text-decoration:none; }
+.song-preview-link:hover { filter:brightness(1.06); }
+
+/* ================= 五平台榜单（还原原音乐榜单页） ================= */
+.chart-toolbar {
+  display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+  margin:0 0 14px; padding:10px 12px;
+  border:1px solid var(--border); border-radius:10px; background:var(--surface-soft,#f8fafc);
+}
+.chart-date-wrap { display:flex; align-items:center; gap:9px; }
+.chart-date-label { font-size:12.5px; font-weight:600; color:var(--text-soft); white-space:nowrap; }
+.chart-date-input {
+  height:32px; padding:0 9px; font-family:inherit; font-size:12.5px;
+  border:1px solid var(--border); border-radius:7px; background:#fff; color:var(--text);
+}
+.chart-date-hint {
+  font-size:12px; color:var(--muted);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  flex:1 1 200px; min-width:0;
+}
+
+.platform-tabs { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 16px; }
+.platform-tabs .tab {
+  padding:6px 13px; border:1px solid var(--border); border-radius:8px;
+  background:#fff; color:var(--text-soft); font-family:inherit;
+  font-size:12.5px; font-weight:600; cursor:pointer;
+  transition:background .15s, color .15s, border-color .15s;
+}
+.platform-tabs .tab:hover { border-color:#bfdbfe; color:var(--primary); }
+.platform-tabs .tab.tab-active {
+  background:var(--primary); border-color:var(--primary); color:#fff;
+}
+
+.chart-meta-line {
+  margin:0 0 12px; font-size:12.5px; color:var(--text-soft);
+}
+.subchart-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start; }
+@media (max-width:1100px) { .subchart-grid { grid-template-columns:1fr; } }
+.subchart {
+  border:1px solid var(--border); border-radius:11px; background:#fff; overflow:hidden;
+}
+.subchart-head {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding:11px 14px; border-bottom:1px solid var(--border); background:var(--surface-soft,#f8fafc);
+}
+.subchart-title {
+  display:inline-flex; align-items:center; gap:7px;
+  font-size:13px; font-weight:700; color:var(--text);
+}
+.subchart-dot { width:9px; height:9px; border-radius:3px; flex-shrink:0; }
+.subchart-meta { font-size:11.5px; color:var(--muted); white-space:nowrap; }
+
+/* 歌名按钮：整行可点，视觉上像链接而不是按钮 */
+.song-name-btn {
+  padding:0; border:0; background:none;
+  font-family:inherit; font-size:13px; color:var(--text);
+  text-align:left; cursor:pointer; line-height:1.5;
+  transition:color .15s;
+}
+.song-name-btn:hover { color:var(--primary); text-decoration:underline; }
+.song-name-btn:focus-visible { outline:2px solid var(--primary); outline-offset:2px; border-radius:3px; }
+
+.subchart .data-table { width:100%; border-collapse:collapse; font-size:12.5px; }
+.subchart .data-table thead th {
+  text-align:left; padding:9px 12px; background:#fbfcfe;
+  color:var(--text-soft); font-weight:600; font-size:11.5px;
+  white-space:nowrap; border-bottom:1px solid #eef1f6;
+}
+.subchart .data-table tbody td { padding:9px 12px; border-bottom:1px solid #f2f5f9; vertical-align:middle; }
+.subchart .data-table tbody tr:last-child td { border-bottom:0; }
+.subchart .data-table tbody tr:hover { background:#f8faff; }
+.subchart .rank-cell { width:52px; }
+.subchart .rank {
+  display:inline-flex; align-items:center; justify-content:center;
+  min-width:22px; height:22px; padding:0 5px; border-radius:6px;
+  background:#f1f5f9; color:var(--text-soft);
+  font-size:11.5px; font-weight:700; font-variant-numeric:tabular-nums;
+}
+.subchart .rank-1 { background:#fee2e2; color:#dc2626; }
+.subchart .rank-2 { background:#ffedd5; color:#ea580c; }
+.subchart .rank-3 { background:#fef3c7; color:#d97706; }
+
+@media (max-width:720px) {
+  .picks-topnav { flex-wrap:wrap; }
+  .picks-topnav .picks-nav-btn { flex:1 1 46%; }
+  .pick-cards { grid-template-columns:1fr; }
+}
