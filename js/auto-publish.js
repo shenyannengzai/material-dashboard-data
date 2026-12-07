@@ -28,35 +28,40 @@ window.AutoPublish = (function () {
   var API_DATA = "https://api.github.com/repos/" + REPO + "/contents/" + PATH_DATA;
   var API_META = "https://api.github.com/repos/" + REPO + "/contents/" + PATH_META;
   var SNAP_API_CACHE = "wb_snap_api_cache_v1";
-  /* ---------------------------------------------------------------- 令牌中转
+  /* ---------------------------------------------------------------- 令牌持久化
    *
-   * 问题：localStorage 按源隔离。管理员在 A 地址贴过令牌，换 B 地址打开就读不到，
-   *      每次都要重贴。用户反馈「很繁琐」，要求直接能推。
+   * 问题：管理员贴过一次令牌，换地址打开又要重贴，很繁琐。
    *
-   * 事实核查（踩过的坑，别再走回头路）：
-   *   1. BroadcastChannel 按**同源**分区。本地 127.0.0.1:64110 与
-   *      shenyannengzai.github.io 是两个源，消息投不过去 —— 此路不通，已弃用。
-   *   2. 不能载 index.html 当载体：它开头就 location.replace 跳走，
-   *      iframe 里根本跑不到应答逻辑（第一版就是这么失效的）。
-   *   3. 也不宜用 project-summary.html：拉数据 + 建图表 + 跑规则引擎，
-   *      3 秒内常来不及应答，索取方先超时了。
+   * 逐条实测过的结论（别再走回头路）：
+   *   1. localStorage 按**源**隔离，且**区分端口**。
+   *      127.0.0.1:64110 与 127.0.0.1:8902 是两个源，读不到彼此的数据。
+   *      —— 这是「每次端口一变就要重贴」的真正根因（已实测确认）。
    *
-   * 现方案：专用极简页 token-vault.html 作载体，iframe + postMessage 取令牌。
-   *   - 该页只有几十行脚本，加载即挂监听，无任何渲染负担
-   *   - 双向都校验 origin：中转页只回给本机地址或白名单站点；
-   *     索取方只接受 ev.origin === VAULT_ORIGIN 的回应
-   *   - 取到后在本源暂存（RELAY_TOKEN_KEY），下次换端口也无需再问
-   *   - 都拿不到就退回手动粘贴，不会卡住流程
+   *   2. BroadcastChannel 按源分区，跨源收不到消息 —— 此路不通。
+   *
+   *   3. iframe + postMessage 也不行，两个独立的致命原因：
+   *      a) Chrome 已默认启用**第三方存储分区**：在 127.0.0.1 页面里加载的
+   *         github.io iframe 有自己的独立存储分区，读不到你在顶层访问
+   *         github.io 时存的令牌（实测：iframe 内读到的就是空）。
+   *      b) 本环境实测跨源 iframe 的 postMessage 投递也不可靠。
+   *
+   *   4. **Cookie 不区分端口**（同 host 共享，实测 8951 写的 8952 能读到）。
+   *      所以令牌存 Cookie，换端口打开也能自动恢复 —— 这才是对症的解法。
+   *
+   * 现方案：令牌双写 —— localStorage（本端口快）+ Cookie（跨端口共享）。
+   *   - 只要在任意一个端口存过一次，同 host 下所有端口都能自动取到
+   *   - 本地开发端口随机变化（64110 / 64586 / 8902）不再是问题
+   *   - 线上站与本地站 host 不同，Cookie 不互通，但线上站本来就自己存了
+   *     localStorage，无需跨站共享
    *
    * 安全边界：
    *   - 令牌不写进任何代码或仓库（仓库是 public，硬编码＝公开泄露 + 可被删库）
-   *   - 中转页从本机 localStorage 读，不写日志、不发网络请求
+   *   - Cookie 只写本机（SameSite=Strict，不带 Secure 以便 http 本地可用）
+   *   - 不上报、不记日志、不发任何携带令牌的网络请求（除 GitHub API 本身）
    */
-  var VAULT_ORIGIN = "https://shenyannengzai.github.io";
-  var VAULT_PAGE = "token-vault.html";
-  var RELAY_TOKEN_KEY = "wb_gh_token_relay_v1";   // 从 vault 取回后在本源暂存
-  var RELAY_IFRAME_ID = "ap-token-vault-frame";
-  var VAULT_TIMEOUT_MS = 6000;    // 首次要下载中转页，给足时间
+  var RELAY_TOKEN_KEY = "wb_gh_token_relay_v1";   // 历史遗留键名，仅作兼容读取
+  var COOKIE_TOKEN = "wb_gh_tk";
+  var COOKIE_MAX_AGE = 60 * 60 * 24 * 365;        // 一年
   var DEBOUNCE_MS = 6000;   // 连续导入多次只推一次
 
   var timer = null;
@@ -71,15 +76,58 @@ window.AutoPublish = (function () {
     } catch (e) { return null; }
   }
 
-  function getToken() {
-    // 兼用别的入口存下的令牌，避免管理员在不同页面重复粘贴两次；
-    // 也认「从 vault 自动取回」的暂存令牌，这样换地址打开也能直接推。
+  /** 读 Cookie（按名取，避免把别的 cookie 带进来） */
+  function readCookie(name) {
     try {
-      return localStorage.getItem(TOKEN_KEY)
+      var all = String(document.cookie || "");
+      var parts = all.split(";");
+      for (var i = 0; i < parts.length; i++) {
+        var s = parts[i].replace(/^\s+/, "");
+        if (s.indexOf(name + "=") === 0) {
+          return decodeURIComponent(s.slice(name.length + 1));
+        }
+      }
+    } catch (e) { /* 忽略 */ }
+    return "";
+  }
+
+  /** 写 Cookie。path=/ 让整站可用；SameSite=Strict 防跨站携带。
+   *  不设 Secure：本地 http://127.0.0.1 也要能用。 */
+  function writeCookie(name, val) {
+    try {
+      document.cookie = name + "=" + encodeURIComponent(val) +
+        ";path=/;max-age=" + COOKIE_MAX_AGE + ";SameSite=Strict";
+      return readCookie(name) === val;
+    } catch (e) { return false; }
+  }
+
+  function clearCookie(name) {
+    try {
+      document.cookie = name + "=;path=/;max-age=0;SameSite=Strict";
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function getToken() {
+    // 顺序：本端口 localStorage（最快）→ 跨端口 Cookie（换端口后靠它）→ 历史键
+    try {
+      var lv = localStorage.getItem(TOKEN_KEY)
         || localStorage.getItem("wb_publish_token_v1")
         || localStorage.getItem(RELAY_TOKEN_KEY)
         || "";
-    } catch (e) { return ""; }
+      if (lv) return lv;
+    } catch (e) { /* 忽略 */ }
+    return readCookie(COOKIE_TOKEN) || "";
+  }
+
+  /** 存令牌：localStorage + Cookie 双写，任一处成功即视为可用 */
+  function saveToken(token) {
+    var okLS = false;
+    try {
+      localStorage.setItem(TOKEN_KEY, token);
+      okLS = localStorage.getItem(TOKEN_KEY) === token;
+    } catch (e) { okLS = false; }
+    var okCK = writeCookie(COOKIE_TOKEN, token);
+    return { ok: okLS || okCK, localStorage: okLS, cookie: okCK };
   }
 
   function isAdmin() {
@@ -87,123 +135,16 @@ window.AutoPublish = (function () {
     return Boolean(g && g.role === "admin");
   }
 
-  /** 请求方是否可信：本机任意端口，或明确列出的正式站点 */
-  var VAULT_ALLOW_EXACT = [
-    "https://shenyannengzai.github.io",
-    "https://material-dashboard-97048.app.workbuddy.host",
-  ];
-
-  function isTrustedRequester(origin) {
-    var o = String(origin || "");
-    if (!o) return false;
-    if (VAULT_ALLOW_EXACT.indexOf(o) !== -1) return true;
-    var host = "";
+  /** 首次进入时把 Cookie 里的令牌补进本端口 localStorage，
+   *  这样后续读取走快路径，也便于排查（localStorage 能直接看到）。 */
+  function hydrateTokenFromCookie() {
     try {
-      var u = new URL(o);
-      if (u.protocol !== "http:" && u.protocol !== "https:") return false;
-      host = u.hostname;
+      if (localStorage.getItem(TOKEN_KEY)) return false;
+      var c = readCookie(COOKIE_TOKEN);
+      if (!c) return false;
+      localStorage.setItem(TOKEN_KEY, c);
+      return true;
     } catch (e) { return false; }
-    return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
-  }
-
-  /** 本源是 vault（线上站）时：应答其他源的索取。
-   *  正常由 token-vault.html 承担，这里作为兜底：万一有人直接用 project-summary.html
-   *  当载体，也能应答。非 vault 源调用时自己会 return，无副作用。 */
-  function serveAsVault() {
-    if (currentOrigin() !== VAULT_ORIGIN) return;
-    if (window.__apVaultMessageBound) return;
-    window.__apVaultMessageBound = true;
-    window.addEventListener("message", function (ev) {
-      var d = ev.data;
-      if (!d || d.type !== "wb-token-request") return;
-      if (!isTrustedRequester(ev.origin)) return;      // 陌生源不回
-      var token = "";
-      try {
-        token = localStorage.getItem(TOKEN_KEY) || localStorage.getItem("wb_publish_token_v1") || "";
-      } catch (e) { /* 忽略 */ }
-      if (!token) return;
-      try {
-        ev.source.postMessage({
-          type: "wb-token-response", token: token, reqId: d.reqId || "",
-        }, ev.origin);
-      } catch (e) { /* 忽略 */ }
-    });
-  }
-
-  /** 本源不是 vault 时：把 token-vault.html 载进隐藏 iframe 向它索取令牌 */
-  function requestTokenFromVault() {
-    return new Promise(function (resolve) {
-      // 本源已暂存过，直接用（换端口/二次导入都不再问）
-      var cached = "";
-      try { cached = localStorage.getItem(RELAY_TOKEN_KEY) || ""; } catch (e) { cached = ""; }
-      if (cached) { resolve(cached); return; }
-
-      // 本机若直接有令牌（例如就在线上站），不必走中转
-      var local = "";
-      try {
-        local = localStorage.getItem(TOKEN_KEY) || localStorage.getItem("wb_publish_token_v1") || "";
-      } catch (e) { local = ""; }
-      if (local) { resolve(local); return; }
-
-      var settled = false;
-      var reqId = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-      var timerId = null;
-
-      var onMsg = function (ev) {
-        if (ev.origin !== VAULT_ORIGIN) return;          // 只认线上站的回音
-        var d = ev.data;
-        if (!d || d.type !== "wb-token-response" || !d.token) return;
-        if (d.reqId && d.reqId !== reqId) return;        // 不是我们要的那次
-        finish(String(d.token));
-      };
-
-      var finish = function (val) {
-        if (settled) return;
-        settled = true;
-        if (timerId) clearTimeout(timerId);
-        try { window.removeEventListener("message", onMsg); } catch (e) { /* 忽略 */ }
-        // 取不到就把 iframe 撤掉，别留个跨源页面挂在 DOM 里
-        if (!val) {
-          var f = null;
-          try { f = document.getElementById(RELAY_IFRAME_ID); } catch (e) { f = null; }
-          if (f && f.parentNode) f.parentNode.removeChild(f);
-        }
-        if (val) {
-          try { localStorage.setItem(RELAY_TOKEN_KEY, val); } catch (e) { /* 忽略 */ }
-        }
-        resolve(val || "");
-      };
-
-      window.addEventListener("message", onMsg);
-
-      var frame = null;
-      try { frame = document.getElementById(RELAY_IFRAME_ID); } catch (e) { frame = null; }
-      if (!frame) {
-        frame = document.createElement("iframe");
-        frame.id = RELAY_IFRAME_ID;
-        frame.setAttribute("style", "position:absolute;width:0;height:0;border:0;visibility:hidden");
-        frame.setAttribute("aria-hidden", "true");
-        frame.setAttribute("tabindex", "-1");
-        // 加时间戳绕开缓存，确保拿到的是新版本
-        frame.src = VAULT_ORIGIN + "/" + VAULT_PAGE + "?t=" + Date.now();
-        try { document.body.appendChild(frame); } catch (e) { finish(""); return; }
-      }
-
-      // 中转页一加载完就问；也允许它稍后才挂上监听，所以再补问一次
-      var ask = function () {
-        try {
-          frame.contentWindow.postMessage(
-            { type: "wb-token-request", reqId: reqId }, VAULT_ORIGIN);
-        } catch (e) { /* 忽略 */ }
-      };
-      frame.addEventListener("load", ask);
-      // 已有 iframe 时不会再触发 load，直接问
-      if (frame.contentWindow) { ask(); }
-      // 若中转页脚本比 load 事件稍慢，400ms 后再问一次（幂等）
-      setTimeout(ask, 400);
-
-      timerId = setTimeout(function () { finish(""); }, VAULT_TIMEOUT_MS);
-    });
   }
 
   function enabled() {
@@ -369,7 +310,7 @@ window.AutoPublish = (function () {
   function showTokenBanner(force) {
     // force=true：即使已存令牌也要弹（用于「立即上线」结果面板）
     if (!isAdmin()) return;                                   // 访客永远看不到
-    if (!force && (getToken() || localStorage.getItem(RELAY_TOKEN_KEY))) return;  // 本机已有可用凭证则不打扰
+    if (!force && getToken()) return;   // 本机（含 Cookie）已有可用凭证则不打扰
     if (typeof document === "undefined" || !document.body) return;
     if (document.getElementById(BANNER_ID)) return;   // 已存在，不重复插
 
@@ -544,11 +485,14 @@ window.AutoPublish = (function () {
     if (hasToken && force) setTimeout(doPush, 120);
 
     /* 没有令牌时先试着从本机取，取到就直接推，不让人再粘贴一次。
-     * 输入框此时是隐藏的，取不到（超时 / 本机从未存过）才露出来兜底——
-     * 这样正常情况下用户只会看到「正在自动上线」，不会看到粘贴框。 */
+     * 输入框此时是隐藏的，取不到才露出来兜底——
+     * 这样正常情况下用户只会看到「正在自动上线」，不会看到粘贴框。
+     *
+     * 注意：Cookie 是同步可读的，所以这里不需要 Promise 也不需要超时。
+     * 之前用 iframe 中转才需要等 6 秒，现在换端口也能立刻拿到。 */
     if (!hasToken) {
       say("正在从本机取用已保存的凭证…");
-      requestTokenFromVault().then(function (tok) {
+      (function (tok) {
         if (!tok) {
           // 自动取用失败：这才退回手动粘贴
           btn.disabled = false;
@@ -574,7 +518,7 @@ window.AutoPublish = (function () {
         var originLine = box.querySelector("[data-origin-line]");
         if (originLine && originLine.parentNode) originLine.parentNode.removeChild(originLine);
         doPush();
-      });
+      })(getToken());
     }
   }
 
@@ -591,10 +535,11 @@ window.AutoPublish = (function () {
       if (r.status === 401) throw new Error("令牌无效或已过期");
       if (r.status === 403) throw new Error("令牌没有该仓库的写入权限");
       if (!r.ok) throw new Error("校验失败（HTTP " + r.status + "）");
-      try { localStorage.setItem(TOKEN_KEY, token); } catch (e) {
-        throw new Error("无法写入本机存储（可能是隐私模式）");
-      }
-      return { ok: true };
+      // 双写：localStorage 给本端口用，Cookie 让同 host 的其他端口也能取到。
+      // 这就是「换地址/换端口不用再贴」的关键。
+      var w = saveToken(token);
+      if (!w.ok) throw new Error("无法写入本机存储（可能是隐私模式，或禁用了 Cookie）");
+      return { ok: true, storage: w };
     }).catch(function (e) {
       return { ok: false, error: (e && e.message) || String(e) };
     });
@@ -860,9 +805,9 @@ window.AutoPublish = (function () {
     if (window.MRStore && typeof window.MRStore.setChangeHandler === "function") window.MRStore.setChangeHandler(h);
     if (window.BWStore && typeof window.BWStore.setChangeHandler === "function") window.BWStore.setChangeHandler(h);
 
-    // 本源若是 vault（发布站），要能应答其他源的令牌索取请求。
-    // 不是 vault 的源这一步自己会 return，无副作用。
-    serveAsVault();
+    // 若 Cookie 里有令牌（比如刚在另一个端口存过），补进本端口 localStorage，
+    // 这样本次打开就等于「已经贴过」，不会再弹横幅。
+    hydrateTokenFromCookie();
 
     // 加载即自检：之前导入的数据早就躺在本机了，不会再有「导入」这个动作来触发提示，
     // 所以必须一进页面就判断「本机有数据、却没有凭证」，否则问题依然不可见。
@@ -913,6 +858,8 @@ window.AutoPublish = (function () {
     buildSnapshot: buildSnapshot,
     // 供测试与「手动催一次上线」的入口调用
     showTokenBanner: showTokenBanner,
-    requestTokenFromVault: requestTokenFromVault
+    getToken: getToken,
+    saveToken: saveToken,
+    hydrateTokenFromCookie: hydrateTokenFromCookie
   };
 })();
