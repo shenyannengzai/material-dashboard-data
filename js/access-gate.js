@@ -46,6 +46,12 @@
   if (SKIP_LOCK) {
     // 不隐藏页面：内容立即可见，门禁检查完成后如判定无权再遮起来
     try { document.documentElement.classList.add("access-verified"); } catch (e) { /* 忽略 */ }
+    // 已有本地授权就直接标记为已授权：CSS 里 access-checking 才会隐藏内容，
+    // 提前打上 access-granted 可确保跳页过程中不出现「隐藏一帧再显示」的白闪。
+    try {
+      var __g0 = localStorage.getItem(GRANT_KEY);
+      if (__g0) document.documentElement.classList.add("access-granted");
+    } catch (e) { /* 忽略 */ }
   } else {
     try { document.documentElement.classList.add("access-checking"); } catch (e) { /* 忽略 */ }
   }

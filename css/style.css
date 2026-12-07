@@ -418,6 +418,16 @@ input.dp-native {
 }
 .side-subnav[hidden] { display: none !important; }
 .side-subnav .side-link { padding: 7px 9px; font-size: 12px; gap: 8px; }
+
+/* 首屏防跳：导航展开状态由 <head> 里的内联脚本在首次绘制前定好。
+   过渡动画在定态期间必须关闭；侧边栏也暂不可见，避免看到未定态的中间形态。
+   js 定态完成后移除 nav-no-anim，侧边栏即刻以最终形态出现。 */
+html.nav-no-anim .side-subnav {
+  transition: none !important;
+}
+html.nav-no-anim .sidebar {
+  visibility: hidden;
+}
 .side-subnav .side-link svg { width: 14px; height: 14px; }
 
 /* 顶部三看板导航 */

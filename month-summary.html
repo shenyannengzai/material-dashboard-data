@@ -14,6 +14,54 @@
       window.location.replace("project-summary.html" + q + sep + "grain=month");
     })();
   </script>
+  <!-- 首屏防跳：在首次绘制前定好侧边栏展开状态（不依赖外部文件） -->
+  <script>
+(function () {
+  // 首屏定态：浏览器第一次绘制侧边栏之前就把「哪个模块展开」定死。
+  // 做法：head 里同步加 nav-no-anim（关过渡 + 暂隐侧边栏），
+  // DOM 就绪后立即按「当前页 + 上次记录」定态，再撤掉这个类显示出来。
+  // 这样看到的永远是最终形态，不会先画一次再改（那才会「跳一下」）。
+  var root = document.documentElement;
+  root.className += " nav-no-anim";
+  var KEY = "wb_dashboard_nav_open_v1";
+
+  function apply() {
+    var saved = null;
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) { var a = JSON.parse(raw); if (Array.isArray(a)) saved = a; }
+    } catch (e) {}
+    var groups = document.querySelectorAll(".side-module-group");
+    var active = document.querySelector(".side-link-active");
+    var activeGroup = active && active.closest ? active.closest(".side-module-group") : null;
+    Array.prototype.forEach.call(groups, function (g) {
+      var nav = g.querySelector(".side-nav.side-subnav");
+      var btn = g.querySelector(".side-module-toggle-head");
+      if (!nav) return;
+      var id = nav.id || "";
+      // 当前页所属模块恒展开；其余按上次记录恢复
+      var open = (g === activeGroup) || (!!saved && saved.indexOf(id) !== -1);
+      if (open) {
+        g.classList.add("side-module-open");
+        nav.hidden = false;
+        if (btn) btn.setAttribute("aria-expanded", "true");
+      } else {
+        g.classList.remove("side-module-open");
+        nav.hidden = true;
+        if (btn) btn.setAttribute("aria-expanded", "false");
+      }
+    });
+    // 定态完成，恢复过渡并显示侧边栏
+    root.classList.remove("nav-no-anim");
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", apply);
+  } else {
+    apply();
+  }
+})();
+  </script>
 </head>
 <body>
   <noscript>
