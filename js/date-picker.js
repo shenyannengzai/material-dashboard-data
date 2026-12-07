@@ -20,6 +20,21 @@
   var CLOSE_MS = 340; // 与 CSS .3s 过渡对齐，留出余量
   var WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
 
+  /**
+   * 支持「日 / 周 / 月」三粒度且可切区间的日历。
+   *
+   * 只有声明了 data-dp-grains 的 input 才会启用这套多粒度 + 区间能力
+   * （目前是 project-summary.html 的 overviewDateSelect），其他页面的
+   * 日历保持原有单粒度行为，避免误伤。
+   *
+   * 取值约定（写回 input.value，兼容原有 change 校验）：
+   *   day 单日   → "2026-12-03"
+   *   day 区间   → "2026-12-01~2026-12-02"
+   *   week      → 该自然周周一 "2026-11-30"
+   *   month     → 该自然月 1 号 "2026-12-01"
+   * 粒度本身通过 input.dataset.dpGran 暴露给业务 JS。
+   */
+
   function pad(n) { return n < 10 ? "0" + n : "" + n; }
   function ymd(y, m, d) { return y + "-" + pad(m) + "-" + pad(d); }
   function parseDate(s) {
@@ -59,6 +74,35 @@
     return p.y + "年" + p.m + "月";
   }
 
+  /* ---------------- 区间（day 模式下的多日汇总） ---------------- */
+  var RANGE_SEP = "~";
+
+  /** 把 "a~b" 或 "a" 统一解析成 {start,end,isRange} */
+  function parseRange(v) {
+    var s = String(v || "").trim();
+    if (!s) return null;
+    var parts = s.split(RANGE_SEP);
+    var a = parseDate(parts[0]);
+    if (!a) return null;
+    var b = parts.length > 1 ? parseDate(parts[1]) : null;
+    var start = parts[0];
+    var end = b ? parts[1] : parts[0];
+    if (start > end) { var t = start; start = end; end = t; }
+    return { start: start, end: end, isRange: !!b && start !== end };
+  }
+
+  /** 区间显示：同月省略重复月份，跨年带年份 */
+  function rangeLabel(r) {
+    if (!r) return "";
+    if (!r.isRange) return r.start;
+    var a = parseDate(r.start), b = parseDate(r.end);
+    if (!a || !b) return r.start + " ~ " + r.end;
+    if (a.y !== b.y) return r.start + " ~ " + r.end;
+    if (a.m !== b.m) return a.m + "/" + a.d + " - " + b.m + "/" + b.d;
+    return a.m + "/" + a.d + " - " + b.d;
+  }
+
+
   function enhance(input) {
     if (!input || input.__dpState) return input.__dpState;
 
@@ -68,13 +112,20 @@
     wrap.appendChild(input);
     input.classList.add("dp-native");
 
+    // 多粒度模式：由 data-dp-grains 声明，缺省沿用原有单粒度行为
+    var grainsAttr = input.getAttribute("data-dp-grains");
+    var multiGrain = !!grainsAttr;
+    var grain = multiGrain
+      ? (String(input.getAttribute("data-dp-grain") || "day").toLowerCase())
+      : (input.getAttribute("data-dp-mode") === "week" ? "week"
+        : (input.getAttribute("data-dp-mode") === "month" ? "month" : "day"));
+
     var display = document.createElement("button");
     display.type = "button";
     display.className = "input dp-display";
     display.setAttribute("aria-label", input.getAttribute("aria-label") || "选择日期");
     display.innerHTML = '<span class="dp-text"></span>';
-    var dpMode = input.getAttribute("data-dp-mode");
-    if (dpMode === "week" || dpMode === "month") display.classList.add("dp-display-week");
+    if (grain === "week" || grain === "month") display.classList.add("dp-display-week");
     wrap.appendChild(display);
 
     var panel = document.createElement("div");
@@ -82,12 +133,15 @@
     panel.hidden = true;
     wrap.appendChild(panel);
 
-    var weekMode = dpMode === "week";
-    var monthMode = dpMode === "month";
+    var weekMode = grain === "week";
+    var monthMode = grain === "month";
     var state = {
       input: input, wrap: wrap, display: display, panel: panel,
       weekMode: weekMode, monthMode: monthMode,
-      open: false, view: null, closeTimer: null
+      multiGrain: multiGrain, grain: grain,
+      open: false, view: null, closeTimer: null,
+      // 区间选择：第一次点击记下起点，第二次点击成区间
+      pendingStart: null
     };
     if (weekMode) display.setAttribute("aria-label", "选择周");
     if (monthMode) display.setAttribute("aria-label", "选择月");
@@ -111,27 +165,63 @@
   }
 
   function syncText(state) {
-    var v = state.input.value || "";
+    var v = readValue(state.input);
     var txt = state.display.querySelector(".dp-text");
     var text;
-    if (state.weekMode) text = v ? weekLabel(v) : "选择周";
-    else if (state.monthMode) text = v ? monthLabel(v) : "选择月";
-    else text = v || "选择日期";
+    if (state.grain === "week") text = v ? weekLabel(v) : "选择所在周";
+    else if (state.grain === "month") text = v ? monthLabel(v) : "选择所在月";
+    else {
+      var r = parseRange(v);
+      text = r ? (r.isRange ? rangeLabel(r) : r.start) : "选择日期";
+    }
     if (txt && txt.textContent !== text) txt.textContent = text;
   }
 
+  /** 切换粒度：同步 state 与 input 上的属性，并让业务 JS 重新取数 */
+  function setGrain(state, g, silent) {
+    if (!state.multiGrain) return;
+    g = (g === "week" || g === "month") ? g : "day";
+    state.grain = g;
+    state.weekMode = g === "week";
+    state.monthMode = g === "month";
+    state.pendingStart = null;
+    state.display.classList.toggle("dp-display-week", g !== "day");
+    state.input.setAttribute("data-dp-grain", g);
+    if (!silent) {
+      state.input.dispatchEvent(new Event("dp-grain-change", { bubbles: true }));
+    }
+    syncText(state);
+  }
+  window.DatePickerSetGrain = function (id, g) {
+    var el = document.getElementById(id);
+    if (el && el.__dpState) setGrain(el.__dpState, g);
+  };
+
   function openPanel(state) {
     if (state.closeTimer) { window.clearTimeout(state.closeTimer); state.closeTimer = null; }
+    // 业务侧可能改了 input.value / 粒度，打开前同步一次
+    if (state.multiGrain) {
+      var gAttr = String(state.input.getAttribute("data-dp-grain") || state.grain).toLowerCase();
+      if (gAttr !== state.grain) {
+        state.grain = (gAttr === "week" || gAttr === "month") ? gAttr : "day";
+        state.weekMode = state.grain === "week";
+        state.monthMode = state.grain === "month";
+        state.display.classList.toggle("dp-display-week", state.grain !== "day");
+      }
+    }
+    state.pendingStart = null;
     syncText(state);
-    var cur = parseDate(state.input.value);
+
+    var r = parseRange(readValue(state.input));
+    var cur = r ? parseDate(r.start) : null;
     var max = parseDate(state.input.max);
     var base = cur || max || { y: new Date().getFullYear(), m: new Date().getMonth() + 1 };
-    if (state.weekMode && state.input.value) {
-      var mon = parseDate(mondayOf(state.input.value));
+    if (state.grain === "week" && r) {
+      var mon = parseDate(mondayOf(r.start));
       if (mon) { base = mon; }
     }
-    if (state.monthMode && state.input.value) {
-      var ms = parseDate(monthStart(state.input.value));
+    if (state.grain === "month" && r) {
+      var ms = parseDate(monthStart(r.start));
       if (ms) { base = ms; }
     }
     state.view = { y: base.y, m: base.m };
@@ -151,11 +241,51 @@
     }, CLOSE_MS);
   }
 
+  /** 面板顶部的「按日 / 按周 / 按月」切换条 */
+  function grainBar(state) {
+    if (!state.multiGrain) return "";
+    var items = [["day", "按日"], ["week", "按周"], ["month", "按月"]];
+    return '<div class="dp-grain-bar" role="group" aria-label="日期维度">' +
+      items.map(function (it) {
+        return '<button type="button" class="dp-grain-btn' +
+          (state.grain === it[0] ? " dp-grain-active" : "") +
+          '" data-grain="' + it[0] + '">' + it[1] + "</button>";
+      }).join("") + "</div>";
+  }
+
+  function bindGrainBar(state) {
+    Array.prototype.forEach.call(state.panel.querySelectorAll(".dp-grain-btn"), function (btn) {
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var g = btn.getAttribute("data-grain");
+        if (g === state.grain) return;
+        setGrain(state, g);
+        // 切粒度后保留当前锚点日期，直接重绘面板（不关闭，方便连续操作）
+        var r = parseRange(state.input.value);
+        var anchor = r ? r.start : state.input.max;
+        if (anchor) state.view = { y: +anchor.slice(0, 4), m: +anchor.slice(5, 7) };
+        renderPanel(state);
+      });
+    });
+  }
+
   function renderPanel(state) {
-    if (state.weekMode) { renderWeekPanel(state); return; }
-    if (state.monthMode) { renderMonthPanel(state); return; }
+    // 重绘前清掉上一次的面板形态 class，避免切粒度后样式串味
+    state.panel.classList.remove("dp-week-panel", "dp-month-panel");
+    if (state.grain === "week") { renderWeekPanel(state); return; }
+    if (state.grain === "month") { renderMonthPanel(state); return; }
+    renderDayPanel(state);
+  }
+
+  /** 日模式面板：点一次选单日，再点另一天成区间（同一天=单日） */
+  function renderDayPanel(state) {
     var y = state.view.y, m = state.view.m;
-    var min = state.input.min, max = state.input.max, value = state.input.value;
+    var min = state.input.min, max = state.input.max;
+    var r = parseRange(readValue(state.input));
+    var selStart = r ? r.start : "";
+    var selEnd = r ? r.end : "";
+    // 区间预览：第一次点击后高亮待确认的起点
+    var pend = state.pendingStart;
 
     var head = '<div class="dp-head">' +
       '<button type="button" class="dp-nav" data-step="-1" aria-label="上个月">‹</button>' +
@@ -174,11 +304,30 @@
     for (var d = 1; d <= total; d++) {
       var val = ymd(y, m, d);
       var disabled = (min && val < min) || (max && val > max);
-      var cls = "dp-cell" + (disabled ? " dp-disabled" : "") + (val === value ? " dp-selected" : "");
+      var cls = "dp-cell";
+      if (disabled) cls += " dp-disabled";
+      // 已选区间：端点实心，中间浅底
+      if (r && r.isRange && val >= selStart && val <= selEnd) {
+        cls += " dp-in-range";
+        if (val === selStart || val === selEnd) cls += " dp-selected dp-range-edge";
+      } else if (!r || !r.isRange) {
+        if (val === selStart) cls += " dp-selected";
+      }
+      // 待选起点（第一次点击后）
+      if (pend && val === pend) cls += " dp-pending";
       cells += '<button type="button" class="' + cls + '" data-val="' + val + '"' +
         (disabled ? " disabled" : "") + ">" + d + "</button>";
     }
-    state.panel.innerHTML = head + wd + '<div class="dp-days">' + cells + "</div>";
+
+    var tip = pend
+      ? "已选 " + pend + "，再点一天作为结束日（同一天 = 单日）"
+      : (r && r.isRange
+        ? "当前区间 " + rangeLabel(r) + " · 再点一天重新开始选择"
+        : "点一天选单日；连点两天汇总区间");
+    state.panel.innerHTML = grainBar(state) + head + wd +
+      '<div class="dp-days">' + cells + "</div>" +
+      '<div class="dp-tip">' + tip + "</div>";
+    bindGrainBar(state);
 
     Array.prototype.forEach.call(state.panel.querySelectorAll(".dp-nav"), function (btn) {
       btn.addEventListener("click", function (e) {
@@ -195,19 +344,65 @@
       btn.addEventListener("click", function (e) {
         e.stopPropagation();
         if (btn.disabled) return;
-        state.input.value = btn.getAttribute("data-val");
-        state.input.dispatchEvent(new Event("change", { bubbles: true }));
-        syncText(state);
-        close(state);
+        var val = btn.getAttribute("data-val");
+        handleDayClick(state, val);
       });
     });
   }
 
+  /**
+   * 两次点击确定结果：
+   *   第 1 次 → 记为待定起点，面板不关闭，提示再点一天；
+   *   第 2 次 → 与起点相同则单日，不同则按升序成区间。
+   *
+   * 注意：<input type="date"> 拒绝非日期字符串，写 "a~b" 会变成空值，
+   * 因此区间放在 data-dp-range 属性里，input.value 只保存起始日，
+   * 业务侧通过 getValue() 读取完整取值。
+   */
+  function handleDayClick(state, val) {
+    if (!state.pendingStart) {
+      state.pendingStart = val;
+      renderPanel(state);
+      return;
+    }
+    var a = state.pendingStart, b = val;
+    if (a > b) { var t = a; a = b; b = t; }
+    state.pendingStart = null;
+    writeValue(state, a === b ? a : (a + RANGE_SEP + b));
+    syncText(state);
+    close(state);
+  }
+
+  /** 把取值写入 input：区间存 data 属性，单日直接写 value */
+  function writeValue(state, v) {
+    var el = state.input;
+    var s = String(v || "");
+    if (s.indexOf(RANGE_SEP) !== -1) {
+      var parts = s.split(RANGE_SEP);
+      el.setAttribute("data-dp-range", s);
+      el.value = parts[0];              // 起始日作为原生值，保证 min/max 校验可用
+    } else {
+      el.removeAttribute("data-dp-range");
+      el.value = s;
+    }
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  /** 读取完整取值：有区间则返回 "a~b"，否则返回 value */
+  function readValue(el) {
+    return el.getAttribute("data-dp-range") || el.value || "";
+  }
+  window.DatePickerGetValue = function (id) {
+    var el = document.getElementById(id);
+    return el ? readValue(el) : "";
+  };
+
   /** 周模式面板：按「整周」选择，写入该周周一作为锚点 */
   function renderWeekPanel(state) {
     var y = state.view.y, m = state.view.m;
-    var min = state.input.min, max = state.input.max, value = state.input.value;
-    var selMon = value ? mondayOf(value) : "";
+    var min = state.input.min, max = state.input.max;
+    var rr = parseRange(readValue(state.input));
+    var selMon = rr ? mondayOf(rr.start) : "";
 
     var head = '<div class="dp-head">' +
       '<button type="button" class="dp-nav" data-step="-1" aria-label="上个月">‹</button>' +
@@ -239,10 +434,12 @@
       cursor.setDate(cursor.getDate() + 7);
       p = null;
     }
-    state.panel.innerHTML = head +
+    state.panel.innerHTML = grainBar(state) + head +
       '<div class="dp-weekdays"><span>整周（周一 - 周日）</span></div>' +
-      '<div class="dp-week-list">' + weeks.join("") + "</div>";
+      '<div class="dp-week-list">' + weeks.join("") + "</div>" +
+      '<div class="dp-tip">自然周口径：周一至周日，只汇总该周已有数据的日期</div>';
     state.panel.classList.add("dp-week-panel");
+    bindGrainBar(state);
 
     Array.prototype.forEach.call(state.panel.querySelectorAll(".dp-nav"), function (btn) {
       btn.addEventListener("click", function (e) {
@@ -259,8 +456,7 @@
       btn.addEventListener("click", function (e) {
         e.stopPropagation();
         if (btn.disabled) return;
-        state.input.value = btn.getAttribute("data-val");
-        state.input.dispatchEvent(new Event("change", { bubbles: true }));
+        writeValue(state, btn.getAttribute("data-val"));
         syncText(state);
         close(state);
       });
@@ -270,8 +466,9 @@
   /** 月模式面板：按「整月」选择，写入该月 1 号作为锚点 */
   function renderMonthPanel(state) {
     var y = state.view.y;
-    var min = state.input.min, max = state.input.max, value = state.input.value;
-    var selMonth = value ? value.slice(0, 7) : "";
+    var min = state.input.min, max = state.input.max;
+    var rr = parseRange(readValue(state.input));
+    var selMonth = rr ? rr.start.slice(0, 7) : "";
 
     var head = '<div class="dp-head">' +
       '<button type="button" class="dp-nav" data-step="-1" aria-label="上一年">‹</button>' +
@@ -294,10 +491,12 @@
         (tag ? '<span class="dp-week-tag">' + tag + '</span>' : "") +
         '</button>');
     }
-    state.panel.innerHTML = head +
+    state.panel.innerHTML = grainBar(state) + head +
       '<div class="dp-weekdays"><span>整月（1 日至月末）</span></div>' +
-      '<div class="dp-month-list">' + months.join("") + "</div>";
+      '<div class="dp-month-list">' + months.join("") + "</div>" +
+      '<div class="dp-tip">自然月口径：当月未满则按已有数据汇总</div>';
     state.panel.classList.add("dp-month-panel");
+    bindGrainBar(state);
 
     Array.prototype.forEach.call(state.panel.querySelectorAll(".dp-nav"), function (btn) {
       btn.addEventListener("click", function (e) {
@@ -311,8 +510,7 @@
       btn.addEventListener("click", function (e) {
         e.stopPropagation();
         if (btn.disabled) return;
-        state.input.value = btn.getAttribute("data-val");
-        state.input.dispatchEvent(new Event("change", { bubbles: true }));
+        writeValue(state, btn.getAttribute("data-val"));
         syncText(state);
         close(state);
       });

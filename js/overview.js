@@ -106,12 +106,37 @@
     return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
   }
 
+  /**
+   * 解析「按日」粒度下的取值：单日 "2026-12-03" 或区间 "2026-12-01~2026-12-02"。
+   * 日历面板的区间功能写回的就是这个格式。
+   */
+  function parseRangeValue(v) {
+    var s = String(v || "").trim();
+    if (!s) return null;
+    var parts = s.split("~");
+    var a = /^\d{4}-\d{2}-\d{2}$/.test(parts[0]) ? parts[0] : "";
+    if (!a) return null;
+    var b = (parts.length > 1 && /^\d{4}-\d{2}-\d{2}$/.test(parts[1])) ? parts[1] : a;
+    if (a > b) { var t = a; a = b; b = t; }
+    return { start: a, end: b, isRange: a !== b };
+  }
+
+  /** 当前锚点是否为区间形态 */
+  function isRangeAnchor(v) {
+    return String(v || "").indexOf("~") !== -1;
+  }
+
   /** 周期起止日期（含端点） */
   function periodRange(dateStr, grain) {
     var g = grain || GRAIN;
+    // 按日 + 区间：直接用区间端点，不做自然周/月归位
+    if (g === "day") {
+      var rg = parseRangeValue(dateStr);
+      if (!rg) return null;
+      return { key: rg.start, start: rg.start, end: rg.end, isRange: rg.isRange };
+    }
     var key = periodStartKey(dateStr, g);
     if (!key) return null;
-    if (g === "day") return { key: key, start: key, end: key };
     if (g === "week") return { key: key, start: key, end: shiftDate(key, 6) };
     var d = parseYmd(key);
     var endD = new Date(d.getFullYear(), d.getMonth() + 1, 0); // 当月最后一天
@@ -153,7 +178,8 @@
   function aggregatePeriod(dateStr, grain) {
     var days = datesInPeriod(dateStr, grain);
     if (!days.length) return null;
-    if ((grain || GRAIN) === "day") {
+    // 只有「单日」才走原值直返；区间（按日 + 两端日期）同样需要聚合
+    if ((grain || GRAIN) === "day" && days.length === 1) {
       var one = window.Store.getData(days[0]);
       return one ? { record: one, days: days } : null;
     }
@@ -211,9 +237,20 @@
   /** 上一周期的聚合：日回退1天、周回退7天、月回退1个月；无数据返回 null */
   function aggregatePrevPeriod(dateStr, grain) {
     var g = grain || GRAIN;
+    var prevAnchor;
+    // 按日 + 区间：整体前移相同天数，保持区间长度一致
+    if (g === "day" && isRangeAnchor(dateStr)) {
+      var rg = parseRangeValue(dateStr);
+      if (!rg) return null;
+      var span = Math.round((parseYmd(rg.end) - parseYmd(rg.start)) / 86400000) + 1;
+      prevAnchor = shiftDate(rg.start, -span) + "~" + shiftDate(rg.end, -span);
+      var pa = aggregatePeriod(prevAnchor, g);
+      if (!pa) return null;
+      pa.label = prevAnchor.replace("~", "~");
+      return pa;
+    }
     var key = periodStartKey(dateStr, g);
     if (!key) return null;
-    var prevAnchor;
     if (g === "day") prevAnchor = shiftDate(key, -1);
     else if (g === "week") prevAnchor = shiftDate(key, -7);
     else {
@@ -292,10 +329,14 @@
   }
 
   function deltaHtml(cur, prev, prevDate, exact) {
-    // 周期视图下文案随粒度切换（前一日 / 上一周 / 上一月）
-    var prevLabel = (GRAIN === "day")
-      ? (exact ? "前一日" : "上一数据日")
-      : ("上一" + GRAIN_LABEL[GRAIN]);
+    // 周期视图下文案随粒度切换（前一日 / 上一周 / 上一月 / 上一区间）
+    var _r = periodRange(currentDate, GRAIN);
+    var _rangeView = GRAIN === "day" && !!(_r && _r.isRange);
+    var prevLabel = _rangeView
+      ? "上一区间"
+      : ((GRAIN === "day")
+        ? (exact ? "前一日" : "上一数据日")
+        : ("上一" + GRAIN_LABEL[GRAIN]));
     if (cur == null || prev == null) {
       return '<div class="kpi-value">—</div>' +
         '<div class="kpi-sub">' + prevLabel + '消耗数据缺失，无法计算环比</div>';
@@ -473,7 +514,10 @@
   /** 渲染「涨跌原因」整块：结论 + 拉涨/拉跌双榜 + 结构变化 */
   function renderDeltaReason(r) {
     // 标题与对比标签随粒度切换
-    var periodName = (GRAIN === "day") ? "昨日" : ("上一" + GRAIN_LABEL[GRAIN]);
+    var _rr = periodRange(currentDate, GRAIN);
+    var _isRange = GRAIN === "day" && !!(_rr && _rr.isRange);
+    var periodName = _isRange ? "上一区间"
+      : ((GRAIN === "day") ? "昨日" : ("上一" + GRAIN_LABEL[GRAIN]));
     var head = '<div class="card-head"><div>' +
       '<h2>与' + periodName + '消耗涨跌原因</h2>' +
       '<p>' + (r.ok
@@ -493,9 +537,11 @@
     var sign = up ? "+" : (r.diff < 0 ? "−" : "");
     var rateText = r.rate == null ? "—"
       : (r.rate > 0 ? "+" : (r.rate < 0 ? "−" : "")) + (Math.abs(r.rate) * 100).toFixed(1) + "%";
-    var label = r.exact
-      ? ((GRAIN === "day") ? "昨日" : ("上一" + GRAIN_LABEL[GRAIN]))
-      : "上一数据" + ((GRAIN === "day") ? "日" : GRAIN_LABEL[GRAIN]);
+    var label = _isRange
+      ? "上一区间"
+      : (r.exact
+        ? ((GRAIN === "day") ? "昨日" : ("上一" + GRAIN_LABEL[GRAIN]))
+        : "上一数据" + ((GRAIN === "day") ? "日" : GRAIN_LABEL[GRAIN]));
 
     var verdict =
       '<div class="dr-verdict">' +
@@ -537,8 +583,10 @@
 
     // 结构变化：新增 / 停投，通常比微调更能解释波动
     // 文案按粒度切换：单日「当日/前一日」，周期「本期/上期」
-    var thisWord = (GRAIN === "day") ? "当日" : "本期";
-    var prevWord = (GRAIN === "day") ? "前一日" : "上期";
+    var _sr = periodRange(currentDate, GRAIN);
+    var _srRange = GRAIN === "day" && !!(_sr && _sr.isRange);
+    var thisWord = (GRAIN === "day" && !_srRange) ? "当日" : (_srRange ? "本区间" : "本期");
+    var prevWord = (GRAIN === "day" && !_srRange) ? "前一日" : (_srRange ? "上区间" : "上期");
     var structRows = [];
     r.newDirs.slice(0, 4).forEach(function (d) {
       structRows.push('<div class="source-row"><span class="source-label">新增投放</span><span>' +
@@ -662,14 +710,17 @@
     var total = stats.reduce(function (a, x) { return a + x.amount; }, 0);
     var split = goldSplit(stats);
 
-    // 标题：周期视图显示日期范围
+    // 标题：周期视图显示日期范围；按日+区间显示区间
     var range = periodRange(currentDate, GRAIN);
-    var scopeText = (GRAIN === "day")
+    var rangeView = GRAIN === "day" && !!(range && range.isRange);
+    var scopeText = (GRAIN === "day" && !rangeView)
       ? (currentDate || "—")
       : (range.start + " ~ " + range.end + "（" + ap.days.length + " 天）");
     if (title) title.textContent = "分方向数据 · " + scopeText;
 
-    var scopeName = (GRAIN === "day") ? "当日" : ("本" + GRAIN_LABEL[GRAIN]);
+    var scopeName = (GRAIN === "day")
+      ? (rangeView ? "该区间" : "当日")
+      : ("本" + GRAIN_LABEL[GRAIN]);
     if (subtitle) subtitle.textContent = (fullScope
       ? "按" + scopeName + "底表全部素材方向拆分消耗 · 共 " + stats.length + " 个方向 · 合计 " + window.Utils.compact(total)
       : "按" + scopeName + " TOP20 名单的素材方向拆分消耗 · 共 " + stats.length + " 个方向 · 合计 " + window.Utils.compact(total));
@@ -943,6 +994,26 @@
     }, 0);
   }
 
+  /**
+   * 「其他」均摊口径：未命中任何组长/后期代号的消耗平均拆成三份，
+   * 分别计入三个小组的小计。表格仍保留「其他」列显示原始金额供核对，
+   * 因此当日合计必须用「三个小计之和」，不能再加上其他列（否则重复计算）。
+   *
+   * 除以小组数量而非固定 3：组结构由取数规则引擎驱动，可能增删组。
+   */
+  function otherShareCount() {
+    var defs = activeGroups();
+    return defs && defs.length ? defs.length : 3;
+  }
+
+  /** 某组小计 = 组长 + 后期 + 其他均摊 */
+  function groupTotalWithShare(agg, members) {
+    var base = groupTotalOf(agg, members);
+    var other = agg && agg.other ? Number(agg.other.amount) || 0 : 0;
+    if (!other) return base;
+    return base + other / otherShareCount();
+  }
+
   /** 从（可能是聚合出来的）记录取 groupAgg */
   function record_groupAgg(record) {
     return record && record.groupAgg ? record.groupAgg : null;
@@ -959,7 +1030,9 @@
 
     var cols = matrixColumns();
     var range = periodRange(currentDate, GRAIN);
-    var isDay = GRAIN === "day";
+    // 区间（按日 + 两端日期）也走汇总形态，与周/月一致
+    var isDay = GRAIN === "day" && !(range && range.isRange);
+    var isRangeView = GRAIN === "day" && !!(range && range.isRange);
 
     var rowsData;
     if (isDay) {
@@ -977,14 +1050,17 @@
     }
 
     if (title) {
-      title.textContent = "分组数据 · " + (isDay ? "成员 × 日期" : (GRAIN_LABEL[GRAIN] + "汇总"));
+      title.textContent = "分组数据 · " + (isDay ? "成员 × 日期"
+        : (isRangeView ? "区间汇总" : (GRAIN_LABEL[GRAIN] + "汇总")));
     }
     if (subtitle) {
+      var shareNote = "小组小计 = 组长 + 后期 + 其他均摊（编导不计入）";
       subtitle.textContent = isDay
-        ? ("行为日期、列为成员，展示每人每日消耗与小组小计" +
-           " · 小组小计 = 组长 + 后期（编导不计入）· 共 " + rowsData.length + " 天")
-        : ("本" + GRAIN_LABEL[GRAIN] + "合计 " + range.start + " ~ " + range.end +
-           "（" + ap.days.length + " 天）· 小组小计 = 组长 + 后期（编导不计入）");
+        ? ("行为日期、列为成员，展示每人每日消耗与小组小计 · " + shareNote +
+           " · 共 " + rowsData.length + " 天")
+        : ((isRangeView ? "区间" : ("本" + GRAIN_LABEL[GRAIN])) + "合计 " +
+           range.start + " ~ " + range.end +
+           "（" + ap.days.length + " 天）· " + shareNote);
     }
 
     if (!rowsData.length) {
@@ -1010,7 +1086,7 @@
           'title="' + window.Utils.escapeHtml(m.name + "（" + m.role + "）") + '">' +
           window.Utils.escapeHtml(m.name) + '</th>';
       });
-      head2 += '<th class="mx-subtotal">小计</th>';
+      head2 += '<th class="mx-subtotal" title="组长 + 后期 + 其他均摊">小计</th>';
     });
     head2 += '</tr>';
 
@@ -1033,16 +1109,17 @@
             (m.role === "编导" ? " mx-director" : "") + '">' +
             (v ? wan(v).replace("¥", "") : "—") + '</td>');
         });
-        var gt = groupTotalOf(agg, c.members);
+        // 小计含「其他」均摊份额
+        var gt = groupTotalWithShare(agg, c.members);
         daySum += gt;
         copyRow.push(gt);
         line.push('<td class="mx-subtotal">' + (gt ? wan(gt).replace("¥", "") : "—") + '</td>');
       });
 
+      // 其他列只作展示与核对，不再计入 daySum（其金额已按份进入各小计）
       var otherAmt = agg.other ? Number(agg.other.amount) || 0 : 0;
       copyRow.push(otherAmt);
-      daySum += otherAmt;
-      line.push('<td class="mx-cell' + (otherAmt ? "" : " mx-zero") + '">' +
+      line.push('<td class="mx-cell mx-other-col' + (otherAmt ? "" : " mx-zero") + '">' +
         (otherAmt ? wan(otherAmt).replace("¥", "") : "—") + '</td>');
 
       copyRow.push(daySum);
@@ -1078,12 +1155,14 @@
       '<div class="source-body" style="border-top:1px solid var(--border)">' +
         '<div class="source-row"><span class="source-label">口径说明</span><span>' +
           '单元格为「万」单位消耗，取自每日底表全量素材（非仅 TOP20）；' +
-          '「小计」= 该组组长 + 后期消耗之和，编导列单独展示、不计入小计与' + (isDay ? "当日" : "本期") + '合计；' +
-          '「其他」为未命中任何组长/后期代号的消耗</span></div>' +
+          '「小计」= 该组组长 + 后期消耗 + 「其他」均摊份额（其他 ÷ 小组数），编导列单独展示、不计入小计；' +
+          '「其他」列展示未命中任何组长/后期代号的原始消耗，仅作核对，已按份计入各小计，不再单独累加；' +
+          (isDay ? "当日" : "本期") + '合计 = 三个小计之和</span></div>' +
         '<div class="source-row"><span class="source-label">数据范围</span><span>' +
           (isDay
             ? (rowsData.length + ' 天 · 共 ' + wan(grand) + ' · 最后一天 ' + rowsData[rowsData.length - 1].date)
-            : ('本' + GRAIN_LABEL[GRAIN] + ' ' + range.start + ' ~ ' + range.end +
+            : ((isRangeView ? '区间 ' : ('本' + GRAIN_LABEL[GRAIN] + ' ')) +
+               range.start + ' ~ ' + range.end +
                ' · 含 ' + ap.days.length + ' 个有数据日 · 共 ' + wan(grand))) +
           '</span></div>' +
       '</div>';
@@ -1107,12 +1186,26 @@
   function render() {
     var dates = window.Store ? window.Store.getDates() : [];
     if (!dates.length) { renderEmpty(); return; }
+    // 区间值（"a~b"）不在日期列表里，需单独校验，否则会被下面的兜底重置
+    var isRangeCur = isRangeAnchor(currentDate);
     if (!userPickedDate) currentDate = dates[0]; // 默认展示最新已刷新日期（t-2）
+    else if (isRangeCur) {
+      var rg = parseRangeValue(currentDate);
+      var hasHit = rg && dates.some(function (d) { return d >= rg.start && d <= rg.end; });
+      if (!hasHit) currentDate = dates[0];
+    }
     else if (!currentDate || dates.indexOf(currentDate) === -1) currentDate = dates[0];
 
     dateSelect.min = dates[dates.length - 1];
     dateSelect.max = dates[0];
-    dateSelect.value = currentDate;
+    // 区间值只能落在 data 属性上，input.value 存起始日
+    if (isRangeCur && currentDate.indexOf("~") !== -1) {
+      dateSelect.setAttribute("data-dp-range", currentDate);
+      dateSelect.value = currentDate.split("~")[0];
+    } else {
+      dateSelect.removeAttribute("data-dp-range");
+      dateSelect.value = currentDate;
+    }
 
     // 当前粒度下的聚合结果（day 粒度即原单日记录）
     var agg = aggregatePeriod(currentDate, GRAIN);
@@ -1127,17 +1220,19 @@
     var isLatest = currentDate === dates[0];
     var range = periodRange(currentDate, GRAIN);
     var monthly = monthlyAverage(currentDate);
+    // 按日 + 区间：标签与文案要体现"多日汇总"
+    var inRange = GRAIN === "day" && !!(range && range.isRange);
 
     // 周期视图下展示周期合计 + 日均；单日视图保持原样
     var spendLabel, spendBody;
-    if (GRAIN === "day") {
+    if (GRAIN === "day" && !inRange) {
       spendLabel = "汽水音乐消耗（t-2）";
       spendBody =
         '<div class="kpi-value">' + (cur == null ? "—" : window.Utils.compact(cur)) + '</div>' +
         '<div class="kpi-sub">' + (cur == null ? "该日期暂无消耗数据" : window.Utils.money(cur)) +
           '<span class="ov-asof">' + (isLatest ? "最新已刷新" : "历史日期") + '</span></div>';
     } else {
-      var unitName = GRAIN_LABEL[GRAIN];
+      var unitName = inRange ? "区间" : GRAIN_LABEL[GRAIN];
       spendLabel = unitName + "消耗合计";
       var nd = agg.days.length;
       spendBody =
@@ -1152,7 +1247,9 @@
       : '<div class="kpi-value">—</div><div class="kpi-sub">当月暂无已刷新数据</div>';
 
     // 环比卡：周期视图下与上一周期对比
-    var deltaLabel = GRAIN === "day" ? "较前一天" : "较上一" + GRAIN_LABEL[GRAIN];
+    var deltaLabel = inRange
+      ? "较上一区间"
+      : (GRAIN === "day" ? "较前一天" : "较上一" + GRAIN_LABEL[GRAIN]);
     var deltaBody = prevAgg
       ? deltaHtml(cur, prev, prevAgg.label, true)
       : '<div class="kpi-value">—</div><div class="kpi-sub">没有更早的周期可比对</div>';
@@ -1173,7 +1270,7 @@
 
     lastUpdated.textContent = "数据更新：" + (record.updatedAt || "—") + " · " + (record.source || "—");
     // 示例窗口共 180 个自然日（含起止两天）
-    var anchor = (GRAIN === "day") ? currentDate : range.end;
+    var anchor = (GRAIN === "day" && !(range && range.isRange)) ? currentDate : range.end;
     ruleExample.textContent = "以 " + anchor + " 为例：统计 " + shiftDate(anchor, -179) +
       " 至 " + anchor + " 上传的素材在该日的消耗。";
 
@@ -1181,81 +1278,115 @@
     renderGroups(agg);
   }
 
+  /** 读取日期控件当前取值：区间放在 data-dp-range，单日即 value */
+  function readDateValue() {
+    if (!dateSelect) return "";
+    return dateSelect.getAttribute("data-dp-range") || dateSelect.value || "";
+  }
+
+  /** 把 currentDate（可能是区间）写回到控件，供校验失败时回滚 */
+  function restoreDateControl() {
+    if (!dateSelect) return;
+    var v = currentDate || "";
+    if (v.indexOf("~") !== -1) {
+      dateSelect.setAttribute("data-dp-range", v);
+      dateSelect.value = v.split("~")[0];
+    } else {
+      dateSelect.removeAttribute("data-dp-range");
+      dateSelect.value = v;
+    }
+    if (window.DatePicker && window.DatePicker.syncAll) window.DatePicker.syncAll();
+  }
+
   dateSelect.addEventListener("change", function () {
-    var selected = this.value;
-    if (!selected) { this.value = currentDate || ""; return; }
+    var selected = readDateValue();
+    if (!selected) { restoreDateControl(); return; }
+
+    // 日历可能写回区间（"a~b"），先按区间校验
+    if (GRAIN === "day" && selected.indexOf("~") !== -1) {
+      var rg = parseRangeValue(selected);
+      if (!rg) { restoreDateControl(); return; }
+      var hit = (window.Store ? window.Store.getDates() : []).filter(function (d) {
+        return d >= rg.start && d <= rg.end;
+      });
+      if (!hit.length) {
+        showToast("该时间段内暂无数据，请换一段日期", true);
+        restoreDateControl();
+        return;
+      }
+      userPickedDate = true;
+      currentDate = selected;      // 区间整体作为锚点保存
+      render();
+      return;
+    }
 
     var allDates = window.Store ? window.Store.getDates() : [];
     if (GRAIN === "day") {
       // 单日模式：必须落在有数据的日期上
       if (allDates.indexOf(selected) === -1) {
         showToast("该日期暂无数据，请选择已有数据的日期", true);
-        this.value = currentDate || "";
+        restoreDateControl();
         return;
       }
     } else {
       // 周/月模式：允许选任意日期来定位周期，但该周期内必须至少有一天数据
       if (!datesInPeriod(selected, GRAIN).length) {
         showToast("该" + GRAIN_LABEL[GRAIN] + "内暂无数据，请换一个日期", true);
-        this.value = currentDate || "";
+        restoreDateControl();
         return;
       }
     }
 
     userPickedDate = true;
     currentDate = selected;
-    notePick(selected);   // 连击检测：周/月下重复点同一天 → 退回单日
     render();
   });
 
-  /* ---------------- 日期维度切换：按日 / 按周 / 按月 ----------------
+  /* ---------------- 日期维度：由日历面板驱动（按日 / 按周 / 按月） ----------------
    *
-   * 交互约定（与需求一致）：
-   *   · 选中任一维度后，日期控件只用来定位「落在哪个周期」，取周期内全部数据日
-   *   · 在「按周 / 按月」下，若用户连续点选两次同一天（同一周期内的同一日期），
-   *     视为想只看这一天 → 自动切回「按日」
+   * 维度切换控件已内嵌进日历面板（date-picker.js），这里只负责接收事件并重绘：
+   *   · dp-grain-change → 用户在面板里切换了维度
+   *   · change          → 用户选定了具体日期 / 区间 / 周 / 月
+   *
+   * 「按日」支持区间：value 形如 "2026-12-01~2026-12-02"，
+   * 聚合时把区间内所有数据日合并，效果等同于把这两天当作一个虚拟单日。
    */
   var lastPickDate = null;     // 上一次点选的日期
   var lastPickAt = 0;          // 上次点选时间
   var DOUBLE_MS = 1500;        // 连击判定窗口
 
+  function grainLabelText() {
+    return GRAIN === "day" ? "查看日期" : (GRAIN === "week" ? "选择所在周" : "选择所在月");
+  }
+
   function setGrain(g, opts) {
     var next = (g === "week" || g === "month") ? g : "day";
     if (next === GRAIN) return;
     GRAIN = next;
-    // 同步按钮态
-    Array.prototype.forEach.call(document.querySelectorAll("[data-dp-gran]"), function (b) {
-      var on = b.getAttribute("data-dp-gran") === GRAIN;
-      b.classList.toggle("dp-mode-active", on);
-      b.setAttribute("aria-pressed", on ? "true" : "false");
-    });
+    // 同步隐藏 input 上的粒度属性，日历面板打开时会据此渲染
+    if (dateSelect) dateSelect.setAttribute("data-dp-grain", GRAIN);
     // 同步标签文案
     var lab = document.getElementById("dpDateLabel");
-    if (lab) lab.textContent = GRAIN === "day" ? "查看日期" : (GRAIN === "week" ? "选择所在周" : "选择所在月");
+    if (lab) lab.textContent = grainLabelText();
     if (!(opts && opts.silent)) render();
   }
 
-  Array.prototype.forEach.call(document.querySelectorAll("[data-dp-gran]"), function (btn) {
-    btn.addEventListener("click", function () {
-      setGrain(this.getAttribute("data-dp-gran"));
-      lastPickDate = null;               // 切维度后重置连击状态
-      var r = periodRange(currentDate, GRAIN);
-      if (r && GRAIN !== "day") showToast("按" + GRAIN_LABEL[GRAIN] + "查看：" + r.start + " ~ " + r.end);
-    });
-  });
-
-  /* 连击检测：在周/月视图下重复点同一天 → 退回单日 */
-  function notePick(dateStr) {
-    var now = Date.now();
-    if (GRAIN !== "day" && lastPickDate === dateStr && (now - lastPickAt) < DOUBLE_MS) {
-      lastPickDate = null; lastPickAt = 0;
-      setGrain("day");
-      showToast("已切换到单日：" + dateStr);
-      return;
+  // 用户在日历面板内切换维度
+  dateSelect.addEventListener("dp-grain-change", function () {
+    var g = String(this.getAttribute("data-dp-grain") || "day");
+    if (g === GRAIN) return;
+    GRAIN = g;
+    var lab = document.getElementById("dpDateLabel");
+    if (lab) lab.textContent = grainLabelText();
+    lastPickDate = null;
+    render();
+    var r = periodRange(currentDate, GRAIN);
+    if (r && GRAIN !== "day") {
+      showToast("按" + GRAIN_LABEL[GRAIN] + "查看：" + r.start + " ~ " + r.end);
+    } else {
+      showToast("已切到按日，可选择单日或日期区间");
     }
-    lastPickDate = dateStr;
-    lastPickAt = now;
-  }
+  });
 
   /* 页面内导航：每日概览 / 分方向数据 */
   Array.prototype.forEach.call(document.querySelectorAll(".ov-tabs .tab[data-ov-tab]"), function (tab) {
@@ -1288,7 +1419,7 @@
         c.members.forEach(function (m) { head.push(m.name + "(" + m.role + ")"); });
         head.push(c.group + "小计");
       });
-      head.push("其他", GRAIN === "day" ? "当日合计" : "本期合计");
+      head.push("其他", (GRAIN === "day" && !isRangeView) ? "当日合计" : "本期合计");
 
       var lines = [head.join("\t")];
       matrixData.forEach(function (row) {
@@ -1336,18 +1467,15 @@
   }
 
   /* 支持 URL 指定初始维度：?grain=week|month|day
-   * 旧的 week/month 页面重定向过来时靠它自动落到对应粒度。 */
+   * 旧的 week/month 页面重定向过来时靠它自动落到对应粒度。
+   * 维度控件已内嵌日历面板，这里只需同步状态与标签。 */
   (function initGrainFromUrl() {
     var m = String(window.location.search || "").match(/[?&]grain=(day|week|month)\b/i);
     if (!m) return;
     GRAIN = m[1].toLowerCase();
-    Array.prototype.forEach.call(document.querySelectorAll("[data-dp-gran]"), function (b) {
-      var on = b.getAttribute("data-dp-gran") === GRAIN;
-      b.classList.toggle("dp-mode-active", on);
-      b.setAttribute("aria-pressed", on ? "true" : "false");
-    });
+    if (dateSelect) dateSelect.setAttribute("data-dp-grain", GRAIN);
     var lab = document.getElementById("dpDateLabel");
-    if (lab) lab.textContent = GRAIN === "day" ? "查看日期" : (GRAIN === "week" ? "选择所在周" : "选择所在月");
+    if (lab) lab.textContent = grainLabelText();
   })();
 
   render();

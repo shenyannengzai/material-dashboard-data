@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>汽水创意数据看板 · 数据概览</title>
-  <link rel="stylesheet" href="css/style.css?v=38">
+  <link rel="stylesheet" href="css/style.css?v=40">
   <script src="js/access-gate.js?v=7"></script>
 </head>
 <body>
@@ -119,15 +119,12 @@
             <span id="lastUpdated">—</span>
           </div>
           <div class="context-right">
-            <!-- 日期维度：日 / 周 / 月。切换后同一日期控件按不同粒度取数 -->
-            <div class="dp-mode-switch" id="dpModeSwitch" role="group" aria-label="日期维度">
-              <button class="dp-mode-btn dp-mode-active" type="button" data-dp-gran="day" aria-pressed="true">按日</button>
-              <button class="dp-mode-btn" type="button" data-dp-gran="week" aria-pressed="false">按周</button>
-              <button class="dp-mode-btn" type="button" data-dp-gran="month" aria-pressed="false">按月</button>
-            </div>
+            <!-- 日期维度（按日/按周/按月）已内嵌到日历面板中，这里只留日期控件 -->
             <label class="date-control">
               <span class="date-control-label" id="dpDateLabel">查看日期</span>
-              <input id="overviewDateSelect" class="input" type="date" aria-label="选择查看日期" title="点击打开日历选择数据日期">
+              <input id="overviewDateSelect" class="input" type="date" aria-label="选择查看日期"
+                     title="点击打开日历：可按日（支持区间）/ 按周 / 按月切换"
+                     data-dp-grains="day,week,month" data-dp-grain="day">
             </label>
             <span id="syncBadge" class="sync-badge sync-cloud" title="数据实时同步云端，分享链接即可查看">
               <span class="sync-dot"></span><span id="syncBadgeText">实时共享</span>
@@ -237,8 +234,8 @@
                 <div class="source-row"><span class="source-label">一组</span><span>组长 龚鑫(gx)；后期 操基翔(cjx)、蔡照坤(czk)、吴卫衡(wwh)、马芩芩(mqq)、钱本科(qbk)；编导 周子竣(zzj)、桑金叶(sjy)。素材名含 zp+槑/顙 计入龚鑫。</span></div>
                 <div class="source-row"><span class="source-label">二组</span><span>组长 王亚锋(wyf)；后期 邹旭(zx)、金雯(JJW)、刘宇浪(Lazy/lyl)、杨学志(yay)、徐如懿(xry)、吴文菲(wwf)、潘泽腾(pzt)、周亚兵(zyb)；编导 李君茹(ljr)、王雨萌(wym)。素材名含 zp+珺/檬 计入王亚锋。</span></div>
                 <div class="source-row"><span class="source-label">三组</span><span>组长 唐能(tnt)；后期 刘文哲(lwz)、刘颖(liuy)、周顺洪(zsh)；编导 程笑妍(cxy)。</span></div>
-                <div class="source-row"><span class="source-label">消耗归属</span><span>小组消耗 = 该组组长 + 后期代号的素材消耗；素材中同时出现后期与编导代号时按后期归属小组，编导消耗不计入组总。</span></div>
-                <div class="source-row"><span class="source-label">其他</span><span>素材名称中未命中上述任一代号的消耗归为「其他」，与各小组并列展示。</span></div>
+                <div class="source-row"><span class="source-label">消耗归属</span><span>小组消耗 = 该组组长 + 后期代号的素材消耗 + 「其他」均摊份额；素材中同时出现后期与编导代号时按后期归属小组，编导消耗不计入组总。</span></div>
+                <div class="source-row"><span class="source-label">其他</span><span>素材名称中未命中上述任一代号的消耗归为「其他」。「其他」金额平均拆成三份，分别计入一组、二组、三组的小计；表格中「其他」列仍显示原始金额供核对，不再单独累加进合计。</span></div>
                 <div class="source-row"><span class="source-label">取数范围</span><span>来自「每日 TOP20 追踪」所选日期的名单数据，随顶部日期切换同步刷新；代号匹配不区分大小写。</span></div>
               </div>
             </div>
@@ -267,7 +264,7 @@
   <script src="js/cloud.js?v=25"></script>
   <script src="js/share.js?v=15"></script>
   <script src="js/auto-publish.js?v=3"></script>
-  <script src="js/date-picker.js?v=8"></script>
-  <script src="js/overview.js?v=24"></script>
+  <script src="js/date-picker.js?v=10"></script>
+  <script src="js/overview.js?v=28"></script>
 </body>
 </html>

@@ -153,7 +153,7 @@ input.dp-native {
   top: calc(100% + 6px);
   right: 0;
   z-index: 40;
-  width: 252px;
+  width: 288px;
   padding: 12px;
   border: 1px solid var(--border-strong);
   border-radius: 12px;
@@ -169,7 +169,7 @@ input.dp-native {
               margin-top .3s ease;
 }
 .dp-wrap.dp-open .dp-panel {
-  max-height: 420px;
+  max-height: 470px;
   opacity: 1;
   transform: translateY(0);
 }
@@ -200,6 +200,36 @@ input.dp-native {
 .dp-cell.dp-selected { background: var(--primary); color: #fff; }
 .dp-cell.dp-disabled { color: var(--muted); opacity: .38; cursor: not-allowed; }
 .dp-cell.dp-empty { pointer-events: none; }
+
+/* 区间选择：中间段浅底、两端实心；待定起点用描边提示 */
+.dp-cell.dp-in-range { background: var(--primary-soft); color: var(--primary); border-radius: 0; }
+.dp-cell.dp-in-range.dp-range-edge { border-radius: 7px; }
+.dp-cell.dp-range-edge { background: var(--primary); color: #fff; }
+.dp-cell.dp-pending {
+  background: var(--primary-soft); color: var(--primary);
+  box-shadow: inset 0 0 0 2px var(--primary);
+}
+
+/* 面板内部：按日 / 按周 / 按月 切换条 */
+.dp-grain-bar {
+  display: flex; align-items: center; gap: 2px; padding: 3px;
+  margin-bottom: 9px; border-radius: 8px;
+  background: var(--surface-soft); border: 1px solid var(--border);
+}
+.dp-grain-btn {
+  flex: 1; height: 26px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-soft);
+  font-size: 12px; font-weight: 600; cursor: pointer;
+  transition: background .14s, color .14s;
+}
+.dp-grain-btn:hover:not(.dp-grain-active) { background: var(--primary-soft); color: var(--primary); }
+.dp-grain-btn.dp-grain-active { background: var(--primary); color: #fff; }
+
+/* 面板底部操作提示 */
+.dp-tip {
+  margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--border);
+  font-size: 11px; line-height: 1.5; color: var(--muted);
+}
 /* 周维度选择面板：整周一行，悬停/选中过渡与日历一致 */
 .dp-display-week { min-width: 190px; }
 .dp-week-panel .dp-weekdays { display: block; }
