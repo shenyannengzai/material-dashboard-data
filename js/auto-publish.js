@@ -288,9 +288,18 @@ window.AutoPublish = (function () {
       });
   }
 
-  /** 防抖调度：连续导入只推一次 */
+  /** 防抖调度：连续导入只推一次。
+   *
+   *  2026-12-07 修正：原来 `if (!enabled()) return;` 让「本机没配令牌」变成
+   *  彻底的静默失败 —— 数据导入后只写进 localStorage，界面上毫无提示，
+   *  表现就是「本地看板有数据、分享链接一直不更新」，而且极难察觉。
+   *  现在改为：仍然不推送，但明确告知原因和补救入口。 */
   function schedule() {
-    if (!enabled()) return;
+    if (!isAdmin()) return;              // 访客不涉及发布，静默
+    if (!getToken()) {
+      emit("nopublish", "数据已保存到本机，但没有配置发布凭证，分享链接不会更新");
+      return;
+    }
     if (timer) clearTimeout(timer);
     timer = setTimeout(function () {
       timer = null;
@@ -308,6 +317,11 @@ window.AutoPublish = (function () {
   /** 立即推送（给「立即上线」按钮用） */
   function flush() {
     if (timer) { clearTimeout(timer); timer = null; }
+    if (!isAdmin()) return Promise.resolve({ ok: false, reason: "not-admin" });
+    if (!getToken()) {
+      emit("nopublish", "数据已保存到本机，但没有配置发布凭证，分享链接不会更新");
+      return Promise.resolve({ ok: false, reason: "no-token" });
+    }
     return pushOnce();
   }
 

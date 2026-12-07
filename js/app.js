@@ -309,14 +309,24 @@
     currentDate = added.slice().sort(function (a, b) { return b.localeCompare(a); })[0];
     closeModal();
     render();
+
+    // 关键：导入只保证「本机有数据」，不一定「分享链接有数据」。
+    // 以前这里只提示是否同步到飞书，完全没提上线状态，
+    // 导致管理员以为已经发布、实际别人一直看不到（表现为"本地有、分享链接没有"）。
+    var pub = (window.AutoPublish && typeof window.AutoPublish.status === "function")
+      ? window.AutoPublish.status() : null;
+    var dateText = "已添加 " + added.length + " 个日期的数据：" + added.join("、");
+
     if (!sync.ok) {
-      showToast("已保存到本机，但同步失败：" + sync.error, true);
+      showToast(dateText + "；同步失败：" + sync.error, true);
+    } else if (pub && pub.isAdmin && !pub.hasToken) {
+      // 有管理员身份但没凭证 → 分享链接不会更新，必须说清楚怎么修
+      showToast(dateText + "。⚠ 本机未配置发布凭证，分享链接不会更新；" +
+        "请到「访问审批 → 名单落盘」填入令牌后再点「立即上线」", true);
     } else if (sync.local) {
-      showToast("已添加 " + added.length + " 个日期的数据：" + added.join("、") +
-        "，可点「同步到飞书」推送名单");
+      showToast(dateText + "，可点「同步到飞书」推送名单");
     } else {
-      showToast("已添加 " + added.length + " 个日期的数据：" + added.join("、") +
-        "，并已实时同步");
+      showToast(dateText + "，并已实时同步");
     }
   });
 

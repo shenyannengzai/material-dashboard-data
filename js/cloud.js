@@ -154,6 +154,10 @@ window.Cloud = (function () {
       // 上线失败不影响本机使用，用提示色而不是报错色
       var st1 = snapStatus();
       setStatus(st1.kind, info.message || "自动上线失败", false);
+    } else if (info.kind === "nopublish") {
+      // 本机没配发布凭证：数据只落在本地，分享链接不会变。
+      // 这是最容易被忽略的情况（表现为"本地有数据、别人看不到"），必须显性提示。
+      setStatus("error", info.message || "未配置发布凭证，数据未上线", true);
     }
   };
 
