@@ -249,31 +249,28 @@
   }
 
   /**
-   * 热点卡片该带哪些出口。
+   * 热点名字点开后去哪里。
    *
-   * 背景（2026-12-08 两次实测）：
-   * 原先整张卡片是 `<a href="https://www.douyin.com/hot/<sentence_id>">`。
-   * 我用真实浏览器逐条打开验证，结论是这类 URL **隔天必失效**：
+   * 折腾过三轮，结论都写在下面，别再走回头路：
    *
-   *   甲亢哥 ... (今天 12-08 抓的) /hot/2787348 → ✅ 302 到视频页
-   *   李荣浩 ... (昨天 12-07 抓的) /hot/2785995 → ❌ 「你要观看的视频不存在」
-   *   宝石老舅... (昨天 12-07 抓的) /hot/2786296 → ❌ 「你要观看的视频不存在」
+   * ① `/hot/<sentence_id>`（最初方案）—— 隔天必失效。
+   *    2026-12-08 逐条实测：
+   *      甲亢哥 ...（当天 12-08 抓的）/hot/2787348 → ✅ 跳到视频页
+   *      李荣浩 ...（昨天 12-07 抓的）/hot/2785995 → ❌「你要观看的视频不存在」
+   *      宝石老舅...（昨天 12-07 抓的）/hot/2786296 → ❌「你要观看的视频不存在」
+   *    李荣浩那条前一天还是好的、第二天就死 —— 它是抖音热榜的当日条目号。
    *
-   * 李荣浩那条昨天还是好的、今天就不行了 —— sentence_id 是抖音热榜的
-   * 内部条目号，只在当天有效期内能映射到视频。
+   * ② `group_id` 拼 `/video/<group_id>` —— 完全不可用。
+   *    接口里的 group_id 是**话题聚合 ID**，不是视频 ID：
+   *    批量实测 9 条无一例外，全部弹回抖音首页。
    *
-   * 也试过用 group_id 拼 /video/<group_id>（永久视频地址的格式），同样不可靠：
-   * 「甲亢哥与田一名合唱」的 group_id 打开仍是「视频不存在」。
+   * ③ 现在的方案 —— 抓取的当天就把视频 ID 解析出来存进数据。
+   *    /hot/<id> 在当天是活的，落地页是 /video/<aweme_id>；
+   *    那个 aweme_id 才是视频本身的永久地址，隔天、全新无 cookie 会话都能打开。
+   *    所以抓取脚本当天解析一次、把 video_url 写进 JSON，前端直接用它。
    *
-   * 所以现在**彻底不给详情链接**。理由很直接：
-   * 留一个注定会撞上「视频不存在」的入口，比没有入口更伤 ——
-   * 用户会以为看板做坏了，而不是抖音把视频删了。
-   * 服务端和客户端都探测不出死链（服务端一律 200 返回反爬壳页，
-   * 客户端跨域读不到目标页），没有「先验证再显示」的余地。
-   *
-   * 现在只给两个稳定出口：
-   *   ① 歌名 → 抖音热榜首页 /hot（实测稳定，任何时候都能打开）
-   *   ② 「搜这个话题」→ /search/<话题词>（按词检索，不依赖条目存活）
+   * 兜底顺序：有 video_url → 直接开视频；没有（当天没解析成功）→ 退搜索页。
+   * 绝不退回到 /hot/<id>，那等于给用户一个明天就会坏的链接。
    */
   var TOPIC_HOME = "https://www.douyin.com/hot";
 
@@ -282,8 +279,19 @@
       ("https://www.douyin.com/search/" + encodeURIComponent(t.word || ""));
   }
 
+  /** 该话题的落地地址：优先永久视频页，其次搜索页。 */
+  function topicHrefOf(t) {
+    var v = t.video_url || "";
+    if (/^https?:\/\/[^\/]*douyin\.com\/video\/\d+/.test(v)) return v;
+    if (t.aweme_id) return "https://www.douyin.com/video/" + t.aweme_id;
+    return searchUrlOf(t);
+  }
+
   function topicCardHtml(t, head, meta) {
     var search = searchUrlOf(t);
+    var href = topicHrefOf(t);
+    var isVideo = /\/video\/\d+/.test(href);
+    var tip = isVideo ? "在抖音打开这条热点视频" : "去抖音搜这个话题";
     var hits = (t.hits || []).slice(0, 3).map(function (h) {
       return '<span class="topic-tag">' + esc(h) + "</span>";
     }).join("");
@@ -291,8 +299,11 @@
     return '<div class="topic-card">' +
       head + coverHtml(t) +
       '<div class="topic-main">' +
-        '<a class="topic-word" href="' + esc(TOPIC_HOME) + '" target="_blank" ' +
-          'rel="noopener noreferrer" title="打开抖音热点榜">' + esc(t.word) + "</a>" +
+        '<a class="topic-word' + (isVideo ? " has-video" : "") + '" href="' +
+          esc(href) + '" target="_blank" rel="noopener noreferrer" title="' +
+          esc(tip) + '">' + esc(t.word) +
+          (isVideo ? '<span class="video-mark" aria-hidden="true">▶</span>' : "") +
+        "</a>" +
         '<div class="topic-meta">' + meta + "</div>" +
         '<div class="topic-tags">' + hits + "</div>" +
         '<div class="topic-links">' +

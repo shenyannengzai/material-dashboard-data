@@ -145,6 +145,13 @@
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .topic-word:hover { color:var(--primary); text-decoration:underline; }
 .topic-word:focus-visible { outline:2px solid var(--primary); outline-offset:2px; border-radius:4px; }
+/* 有永久视频地址时，名字后面挂一个小的播放标记，让「点进去能看视频」这件事可见 */
+.topic-word.has-video { display:inline; }
+.video-mark { display:inline-flex; align-items:center; justify-content:center;
+  width:15px; height:15px; margin-left:5px; border-radius:50%;
+  background:var(--primary); color:#fff; font-size:8px; line-height:1;
+  vertical-align:1px; flex:none; }
+.topic-word.has-video:hover .video-mark { background:#1d4ed8; }
 .topic-meta { display:flex; flex-wrap:wrap; gap:8px; font-size:11.5px; color:var(--text-soft); }
 .topic-meta b { font-weight:600; color:var(--text); }
 .topic-tags { display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; }
