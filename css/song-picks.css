@@ -109,15 +109,25 @@
   background:var(--surface,#fff); font-size:11.5px; color:var(--text); }
 
 /* ================= 热点追踪 ================= */
-.topic-subnav { display:flex; gap:4px; margin:0 0 16px; padding:4px;
+/* 只占内容宽度，不铺满整行。
+   独立看板是单栏 1440px，flex:1 会把两个子页签拉成一左一右两个巨型色块，
+   像导航而不是筛选器 —— 改成 inline-flex + 自适应宽度。 */
+.topic-subnav { display:inline-flex; gap:4px; margin:0 0 16px; padding:4px;
   border:1px solid var(--border); border-radius:10px; background:var(--surface-soft,#f8fafc); }
-.topic-subnav button { flex:1; padding:8px 12px; border:0; border-radius:7px;
+.topic-subnav button { padding:8px 18px; border:0; border-radius:7px;
   background:transparent; color:var(--text-soft); font-size:12.5px; font-weight:600;
-  font-family:inherit; cursor:pointer; transition:background .16s, color .16s; }
+  font-family:inherit; cursor:pointer; white-space:nowrap;
+  transition:background .16s, color .16s; }
 .topic-subnav button:hover { background:rgba(37,99,235,.06); color:var(--primary); }
 .topic-subnav button.is-active { background:var(--primary); color:#fff; }
 
 .topic-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:14px; }
+
+/* 近一周样本不足 7 天时的口径说明 */
+.week-note { margin:0 0 16px; padding:10px 13px;
+  border-left:3px solid #f59e0b; border-radius:0 8px 8px 0;
+  background:#fffbeb; color:#92400e; font-size:12px; line-height:1.7; }
+.week-note strong { color:#78350f; }
 .topic-card { position:relative; display:flex; gap:12px; padding:12px;
   border:1px solid var(--border); border-radius:12px; background:var(--surface,#fff);
   text-decoration:none; color:inherit;
@@ -128,14 +138,30 @@
   color:var(--muted); font-size:20px; }
 .topic-cover img { width:100%; height:100%; object-fit:cover; display:block; }
 .topic-main { min-width:0; flex:1; display:flex; flex-direction:column; gap:6px; }
+/* 整张卡片不再是一个 <a>（详见 song-picks.js 里 TOPIC_HOME 那段注释：
+   单个热点详情链接会失效，所以卡片改成容器，歌名与两个入口各自是链接） */
 .topic-word { font-size:13.5px; font-weight:600; line-height:1.45; color:var(--text);
+  text-decoration:none;
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-.topic-card:hover .topic-word { color:var(--primary); }
+.topic-word:hover { color:var(--primary); text-decoration:underline; }
+.topic-word:focus-visible { outline:2px solid var(--primary); outline-offset:2px; border-radius:4px; }
 .topic-meta { display:flex; flex-wrap:wrap; gap:8px; font-size:11.5px; color:var(--text-soft); }
 .topic-meta b { font-weight:600; color:var(--text); }
 .topic-tags { display:flex; flex-wrap:wrap; gap:5px; margin-top:auto; }
 .topic-tag { padding:2px 7px; border-radius:5px; background:#f1f5f9;
   color:var(--text-soft); font-size:10.5px; line-height:1.6; }
+
+/* 两个跳转入口：搜索为主、详情为副 */
+.topic-links { display:flex; flex-wrap:wrap; gap:10px; margin-top:2px; }
+.topic-link {
+  font-size:11.5px; font-weight:600; color:var(--primary); text-decoration:none;
+  white-space:nowrap;
+}
+.topic-link:hover { text-decoration:underline; }
+.topic-link:focus-visible { outline:2px solid var(--primary); outline-offset:2px; border-radius:3px; }
+/* 详情页可能已下架，视觉上压低一档，避免用户以为它一定有效 */
+.topic-link-quiet { color:var(--text-soft); font-weight:500; }
+.topic-link-quiet:hover { color:var(--primary); }
 .topic-rank { position:absolute; top:10px; right:10px; min-width:20px; height:20px;
   padding:0 5px; border-radius:6px; background:rgba(15,23,42,.06);
   color:var(--text-soft); font-size:11px; font-weight:600;

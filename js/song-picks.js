@@ -248,45 +248,82 @@
       : '<div class="topic-cover" aria-hidden="true">♪</div>';
   }
 
-  function todayCard(t) {
+  /**
+   * 热点链接该指向哪里。
+   *
+   * 2026-12-08 修：原先整张卡片 `<a href="https://www.douyin.com/hot/<sentence_id>">`。
+   * 实测这个地址**并不可靠** —— 同一份数据里两条：
+   *   /hot/2785995 → 302 到真实视频页，正常
+   *   /hot/2786296 → 「你要观看的视频不存在」
+   * sentence_id 只在当天热榜有效期内能映射到具体视频；话题下架、视频被删、
+   * 榜单刷新后它就变成死地址。而历史累积会把这条记录留 14 天，于是
+   * 「昨天还能点、今天点进去是空白页」。
+   *
+   * 关键限制：**服务端和客户端都无法预先判断死活**。
+   *   · 服务端：两个 id 的 HTTP 状态码都是 200（抖音返回反爬壳页），探测不出来
+   *   · 客户端：跨域拿不到目标页 DOM，跳过去才知道
+   * 所以不赌「哪个 id 还有效」，改为**保证显眼入口永不失效**：
+   *   ① 歌名 → 抖音热点榜首页 /hot，任何时候都能打开，且能顺手看到当下热点
+   *   ② 「搜这个话题」→ 按话题词搜，精准且永远有结果
+   *   ③ 「直达视频」→ 仅在原有 sentence_id 时给出，作为副入口（可能已下架）
+   * 用户再也不会因为点最显眼的位置而撞上「视频不存在」。
+   */
+  var TOPIC_HOME = "https://www.douyin.com/hot";
+
+  function searchUrlOf(t) {
+    return t.search_url ||
+      ("https://www.douyin.com/search/" + encodeURIComponent(t.word || ""));
+  }
+
+  /** 详情页地址：只有抓取时拿到过 sentence_id 的条目才有 */
+  function detailUrlOf(t) {
+    var u = String(t.url || "");
+    return /douyin\.com\/hot\/\d+/.test(u) ? u : "";
+  }
+
+  function topicCardHtml(t, head, meta) {
+    var detail = detailUrlOf(t);
+    var search = searchUrlOf(t);
     var hits = (t.hits || []).slice(0, 3).map(function (h) {
       return '<span class="topic-tag">' + esc(h) + "</span>";
     }).join("");
+
+    return '<div class="topic-card">' +
+      head + coverHtml(t) +
+      '<div class="topic-main">' +
+        '<a class="topic-word" href="' + esc(TOPIC_HOME) + '" target="_blank" ' +
+          'rel="noopener noreferrer" title="打开抖音热点榜">' + esc(t.word) + "</a>" +
+        '<div class="topic-meta">' + meta + "</div>" +
+        '<div class="topic-tags">' + hits + "</div>" +
+        '<div class="topic-links">' +
+          '<a class="topic-link" href="' + esc(search) + '" target="_blank" ' +
+            'rel="noopener noreferrer">搜这个话题 ↗</a>' +
+          (detail
+            ? '<a class="topic-link topic-link-quiet" href="' + esc(detail) + '" ' +
+                'target="_blank" rel="noopener noreferrer" ' +
+                'title="直达当天的视频页；若话题已下架会提示视频不存在，可改用左侧搜索">' +
+                "直达视频 ↗</a>"
+            : "") +
+        "</div>" +
+      "</div>" +
+    "</div>";
+  }
+
+  function todayCard(t) {
     var rankCls = Number(t.rank) <= 10 ? " hot" : "";
     var vcount = t.video_count ? "<span><b>" + t.video_count + "</b> 视频</span>" : "";
-
-    return '<a class="topic-card" href="' + esc(t.url) + '" target="_blank" rel="noopener noreferrer" ' +
-        'title="点击打开抖音热点页">' +
-      '<span class="topic-rank' + rankCls + '">' + (t.rank || "·") + "</span>" +
-      coverHtml(t) +
-      '<div class="topic-main">' +
-        '<div class="topic-word">' + esc(t.word) + "</div>" +
-        '<div class="topic-meta"><span>热度 <b>' + bigText(t.hot_value) + "</b></span>" + vcount + "</div>" +
-        '<div class="topic-tags">' + hits + "</div>" +
-      "</div>" +
-    "</a>";
+    var head = '<span class="topic-rank' + rankCls + '">' + (t.rank || "·") + "</span>";
+    var meta = "<span>热度 <b>" + bigText(t.hot_value) + "</b></span>" + vcount;
+    return topicCardHtml(t, head, meta);
   }
 
   function weekCard(t) {
-    var hits = (t.hits || []).slice(0, 3).map(function (h) {
-      return '<span class="topic-tag">' + esc(h) + "</span>";
-    }).join("");
     var days = Number(t.days) || 1;
     var badge = days > 1
       ? '<span class="day-badge">连挂 ' + days + " 天</span>"
       : '<span class="day-badge" style="background:#f1f5f9;color:var(--text-soft)">仅 1 天</span>';
-
-    return '<a class="topic-card" href="' + esc(t.url) + '" target="_blank" rel="noopener noreferrer" ' +
-        'title="点击打开抖音热点页">' +
-      coverHtml(t) +
-      '<div class="topic-main">' +
-        '<div class="topic-word">' + esc(t.word) + "</div>" +
-        '<div class="topic-meta">' + badge +
-          "<span>最高 <b>#" + (t.best_rank || "·") + "</b></span>" +
-        "</div>" +
-        '<div class="topic-tags">' + hits + "</div>" +
-      "</div>" +
-    "</a>";
+    var meta = badge + "<span>最高 <b>#" + (t.best_rank || "·") + "</b></span>";
+    return topicCardHtml(t, "", meta);
   }
 
   function secHead(text, count, dotColor) {
@@ -322,6 +359,19 @@
     var multi = list.filter(function (t) { return (Number(t.days) || 1) > 1; });
     var single = list.filter(function (t) { return (Number(t.days) || 1) <= 1; });
     var html = "";
+
+    // 累积天数不足 7 天时先说明一句。
+    // 否则「连挂 2 天」会被当成完整一周的结论 —— 实际上只是两天数据里都在，
+    // 参考价值完全不同。宁可把口径摊开讲，也别让人误读。
+    var wd = Number(data && data.week_days) || 7;
+    if (wd < 7) {
+      html += '<div class="week-note">' +
+        "<strong>近一周视图已累积 " + wd + " 天数据</strong>" +
+        "（满 7 天前样本偏少，连挂天数会随每日抓取自动变长）。" +
+        "抖音不提供历史榜单查询接口，只能从上线那天起逐日累积。" +
+        "</div>";
+    }
+
     if (multi.length) {
       html += secHead("连续多天在榜 · 更值得押", multi.length + " 条") +
         '<div class="topic-grid">' + multi.map(weekCard).join("") + "</div>";
@@ -724,6 +774,8 @@
           lastUpdated.textContent = "数据时间：" + (data.generated_at || "—");
         }
         if (ruleExample) {
+          // 近一周累积不足 7 天时，热点页顶部已有一条黄色口径说明，
+          // 这里只报「口径 7 天」这个固定定义，不再重复累积天数，避免同一句话出现两遍。
           ruleExample.textContent = "本轮扫描抖音综合热榜 " + (data.total_scanned || 0) +
             " 条，命中音乐相关 " + ((data.today || []).length) + " 条；汽水音乐取 " +
             (data.songs_total || 0) + " 首打分排序。近一周口径 " +
