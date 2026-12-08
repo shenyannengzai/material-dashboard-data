@@ -1024,6 +1024,21 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 }
 .copy-table-btn { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .copy-table-btn svg { width: 14px; height: 14px; }
+
+/* 分组数据卡片的右上角：独立日期控件 + 复制按钮并排
+ * 与页面顶部那个日期控件互不影响，所以视觉上做得轻一些，
+ * 不抢主控件的注意力；窄屏下自动换行，不挤压标题。 */
+.grp-head-right {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.grp-head-right .date-control { flex-wrap: nowrap; }
+.grp-head-right .dp-display { min-width: 148px; height: 32px; padding-right: 30px; font-size: 13px; }
+.grp-head-right .copy-table-btn { height: 32px; }
+@media (max-width: 720px) {
+  .grp-head-right { width: 100%; justify-content: flex-start; }
+  .grp-head-right .date-control-label { display: inline; }
+}
 .share-table-body { padding: 0; }
 .share-table-wrap { width: 100%; overflow-x: hidden; }
 .share-table { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed; }

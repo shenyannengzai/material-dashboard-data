@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>汽水创意数据看板 · 数据概览</title>
-  <link rel="stylesheet" href="css/style.css?v=44">
+  <link rel="stylesheet" href="css/style.css?v=45">
   <script src="js/access-gate.js?v=10"></script>
   <!-- 首屏防跳：在首次绘制前定好侧边栏展开状态（不依赖外部文件） -->
   <script>
@@ -266,12 +266,23 @@
             <div class="card">
               <div class="card-head">
                 <div><h2 id="grpTitle">分组数据</h2><p id="grpSubtitle">按素材名称代号拆分消耗 · 小组消耗 = 组长 + 后期 · 编导不计入组总</p></div>
-                <button id="grpMatrixCopyBtn" class="btn btn-ghost btn-sm copy-table-btn" type="button">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>
-                  </svg>
-                  复制表格
-                </button>
+                <div class="grp-head-right">
+                  <!-- 分组数据有自己独立的日期筛选，与页面顶部那个互不影响：
+                       按日时可点单日、也可连点两天成区间；按月时看整月汇总。 -->
+                  <label class="date-control">
+                    <span class="date-control-label">分组日期</span>
+                    <input id="groupDateSelect" class="input" type="date"
+                           aria-label="选择分组数据的日期"
+                           title="点击打开日历：按日可点单日、连点两天选区间；也可切到按月"
+                           data-dp-grains="day,month" data-dp-grain="day">
+                  </label>
+                  <button id="grpMatrixCopyBtn" class="btn btn-ghost btn-sm copy-table-btn" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>
+                    </svg>
+                    复制表格
+                  </button>
+                </div>
               </div>
               <div class="card-body" id="groupBody" style="padding:0"></div>
             </div>
@@ -313,7 +324,7 @@
   <script src="js/cloud.js?v=27"></script>
   <script src="js/share.js?v=16"></script>
   <script src="js/auto-publish.js?v=13"></script>
-  <script src="js/date-picker.js?v=12"></script>
-  <script src="js/overview.js?v=28"></script>
+  <script src="js/date-picker.js?v=13"></script>
+  <script src="js/overview.js?v=29"></script>
 </body>
 </html>

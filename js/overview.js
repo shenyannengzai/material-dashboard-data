@@ -88,6 +88,19 @@
   var GRAIN = "day";                 // 当前粒度：day | week | month
   var GRAIN_LABEL = { day: "日", week: "周", month: "月" };
 
+  /* ---------------- 分组数据：独立的日期状态 ----------------
+   * 分组数据页签有自己的日期控件（#groupDateSelect），与顶部那个解耦：
+   * 想只看分组某天、某个区间、或整月，不必连带改掉项目概览的视图。
+   * 粒度只支持 day（含区间）和 month —— 需要周维度直接选那 7 天区间即可。
+   */
+  var grpDate = null;                // 分组自己的日期锚点（可能是 "a~b" 区间）
+  var grpGrain = "day";              // 分组自己的粒度：day | month
+  var grpDateSelect = null;
+  // 上一次分组表渲染出来的形态（single 单日矩阵 / range 区间汇总 / month 月汇总）。
+  // 「复制表格」表头要跟着形态变（当日合计 vs 本期合计），但不能去读顶部的 GRAIN，
+  // 所以由 renderGroups() 在渲染时把结论写在这里。
+  var grpView = "single";
+
   /** 周期起点 key：周=所在周一，月=1 日，日=自身 */
   function periodStartKey(dateStr, grain) {
     var g = grain || GRAIN;
@@ -1019,20 +1032,35 @@
     return record && record.groupAgg ? record.groupAgg : null;
   }
 
-  function renderGroups(aggPeriod) {
+  function renderGroups() {
     var body = document.getElementById("groupBody");
     var title = document.getElementById("grpTitle");
     var subtitle = document.getElementById("grpSubtitle");
     if (!body) return;
 
-    var ap = aggPeriod || aggregatePeriod(currentDate, GRAIN);
+    // 分组数据用自己的日期状态，不受顶部控件影响
+    var anchor = grpDate || currentDate;
+    var grain = grpGrain || "day";
+
+    // 控件的数据边界与顶部一致（都是同一份底表的最大/最小日期），
+    // 但赋值只走 syncGroupDateControl，不碰顶部那个 input。
+    var allDates = window.Store ? window.Store.getDates() : [];
+    if (grpDateSelect && allDates.length) {
+      grpDateSelect.min = allDates[allDates.length - 1];
+      grpDateSelect.max = allDates[0];
+    }
+    syncGroupDateControl();
+
+    var ap = aggregatePeriod(anchor, grain);
     if (!ap) { body.innerHTML = '<div class="empty-state"><strong>暂无分组数据</strong></div>'; return; }
 
     var cols = matrixColumns();
-    var range = periodRange(currentDate, GRAIN);
-    // 区间（按日 + 两端日期）也走汇总形态，与周/月一致
-    var isDay = GRAIN === "day" && !(range && range.isRange);
-    var isRangeView = GRAIN === "day" && !!(range && range.isRange);
+    var range = periodRange(anchor, grain);
+    // 区间（按日 + 两端日期）也走汇总形态，与月一致
+    var isDay = grain === "day" && !(range && range.isRange);
+    var isRangeView = grain === "day" && !!(range && range.isRange);
+    // 供「复制表格」判断表头文案，别让复制逻辑去猜顶部控件的粒度
+    grpView = isDay ? "single" : (isRangeView ? "range" : "month");
 
     var rowsData;
     if (isDay) {
@@ -1044,21 +1072,21 @@
         return { date: d, agg: rec && rec.groupAgg ? rec.groupAgg : null };
       }).filter(function (r) { return r.agg; });
     } else {
-      // 周/月视图：只展示当前周期聚合后的一行汇总
+      // 区间/月视图：只展示当前周期聚合后的一行汇总
       rowsData = [{ date: range.start + " ~ " + range.end, agg: record_groupAgg(ap.record) }]
         .filter(function (r) { return r.agg; });
     }
 
     if (title) {
       title.textContent = "分组数据 · " + (isDay ? "成员 × 日期"
-        : (isRangeView ? "区间汇总" : (GRAIN_LABEL[GRAIN] + "汇总")));
+        : (isRangeView ? "区间汇总" : (GRAIN_LABEL[grain] + "汇总")));
     }
     if (subtitle) {
       var shareNote = "小组小计 = 组长 + 后期 + 其他均摊（编导不计入）";
       subtitle.textContent = isDay
         ? ("行为日期、列为成员，展示每人每日消耗与小组小计 · " + shareNote +
            " · 共 " + rowsData.length + " 天")
-        : ((isRangeView ? "区间" : ("本" + GRAIN_LABEL[GRAIN])) + "合计 " +
+        : ((isRangeView ? "区间" : ("本" + GRAIN_LABEL[grain])) + "合计 " +
            range.start + " ~ " + range.end +
            "（" + ap.days.length + " 天）· " + shareNote);
     }
@@ -1161,7 +1189,7 @@
         '<div class="source-row"><span class="source-label">数据范围</span><span>' +
           (isDay
             ? (rowsData.length + ' 天 · 共 ' + wan(grand) + ' · 最后一天 ' + rowsData[rowsData.length - 1].date)
-            : ((isRangeView ? '区间 ' : ('本' + GRAIN_LABEL[GRAIN] + ' ')) +
+            : ((isRangeView ? '区间 ' : ('本' + GRAIN_LABEL[grain] + ' ')) +
                range.start + ' ~ ' + range.end +
                ' · 含 ' + ap.days.length + ' 个有数据日 · 共 ' + wan(grand))) +
           '</span></div>' +
@@ -1275,7 +1303,8 @@
       " 至 " + anchor + " 上传的素材在该日的消耗。";
 
     renderDirections(agg);
-    renderGroups(agg);
+    // 分组表有自己独立的日期状态，不跟随顶部的 agg
+    renderGroups();
   }
 
   /** 读取日期控件当前取值：区间放在 data-dp-range，单日即 value */
@@ -1388,6 +1417,92 @@
     }
   });
 
+  /* ---------------- 分组数据：独立日期控件 ----------------
+   *
+   * 分组数据页签的「分组日期」控件与顶部控件完全解耦，两者互不影响：
+   *   · 按日 + 点一次       → 只看那一天（沿用日历面板的两步语义，
+   *                            单日就是「同一天点两次」，用户不必学新操作）
+   *   · 按日 + 点两个不同天 → 汇总这两天之间全部有数据的日期（区间）
+   *   · 按月                 → 看整月汇总（当月未满则按已有数据汇总）
+   *
+   * 用户明确不要「按周」：要看某周直接选那 7 天区间即可，少一档维度更直观。
+   * 顶部的日期/粒度变化不会改动 grpDate / grpGrain，反之亦然。
+   */
+  (function bindGroupDate() {
+    grpDateSelect = document.getElementById("groupDateSelect");
+    if (!grpDateSelect) return;
+
+    // 初始锚点跟随顶部当前日期，让两个页签打开时看到的是同一天，符合直觉；
+    // 之后各走各的，互不同步。
+    grpDate = currentDate || null;
+    grpGrain = "day";
+
+    grpDateSelect.addEventListener("change", function () {
+      var v = window.DatePickerGetValue
+        ? window.DatePickerGetValue("groupDateSelect")
+        : (this.getAttribute("data-dp-range") || this.value || "");
+
+      if (!v) {
+        // 面板被清空：回滚到上次有效取值，别让表格突然变空
+        syncGroupDateControl();
+        return;
+      }
+
+      var rg = parseRangeValue(v);
+      if (!rg) { syncGroupDateControl(); return; }
+
+      // 区间/单日都要校验：区间内至少有一天在底表里，否则提示并回滚
+      var all = window.Store ? window.Store.getDates() : [];
+      var hasHit = rg.isRange
+        ? all.some(function (d) { return d >= rg.start && d <= rg.end; })
+        : all.indexOf(rg.start) !== -1;
+
+      if (!hasHit) {
+        showToast("分组数据在该日期暂无数据，请换一天", true);
+        syncGroupDateControl();
+        return;
+      }
+
+      grpDate = rg.isRange ? (rg.start + "~" + rg.end) : rg.start;
+      renderGroups();
+
+      // 区间只在日历里看得见端点，表格标题里再确认一次，避免用户以为只筛了一天
+      if (rg.isRange) {
+        var nd = all.filter(function (d) { return d >= rg.start && d <= rg.end; }).length;
+        showToast("分组区间 " + rg.start + " ~ " + rg.end + "：含 " + nd + " 个有数据日");
+      }
+    });
+
+    // 面板内切换粒度：只需改状态并重绘分组表，不影响顶部
+    grpDateSelect.addEventListener("dp-grain-change", function () {
+      var g = String(this.getAttribute("data-dp-grain") || "day");
+      grpGrain = (g === "month") ? "month" : "day";
+      renderGroups();
+
+      var r = periodRange(grpDate || currentDate, grpGrain);
+      if (grpGrain === "month" && r) {
+        showToast("分组按月查看：" + r.start + " ~ " + r.end);
+      } else {
+        showToast("分组已切到按日：可看单日或日期区间");
+      }
+    });
+  })();
+
+  /** 把 grpDate / grpGrain 回写到分组日期控件（校验失败或外部重渲染后调用） */
+  function syncGroupDateControl() {
+    if (!grpDateSelect) return;
+    var v = String(grpDate || currentDate || "");
+    if (v.indexOf("~") !== -1) {
+      grpDateSelect.setAttribute("data-dp-range", v);
+      grpDateSelect.value = v.split("~")[0];
+    } else {
+      grpDateSelect.removeAttribute("data-dp-range");
+      grpDateSelect.value = v;
+    }
+    grpDateSelect.setAttribute("data-dp-grain", grpGrain || "day");
+    if (window.DatePicker && window.DatePicker.syncAll) window.DatePicker.syncAll();
+  }
+
   /* 页面内导航：每日概览 / 分方向数据 */
   Array.prototype.forEach.call(document.querySelectorAll(".ov-tabs .tab[data-ov-tab]"), function (tab) {
     tab.addEventListener("click", function () {
@@ -1419,7 +1534,7 @@
         c.members.forEach(function (m) { head.push(m.name + "(" + m.role + ")"); });
         head.push(c.group + "小计");
       });
-      head.push("其他", (GRAIN === "day" && !isRangeView) ? "当日合计" : "本期合计");
+      head.push("其他", grpView === "single" ? "当日合计" : "本期合计");
 
       var lines = [head.join("\t")];
       matrixData.forEach(function (row) {

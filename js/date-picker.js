@@ -13,6 +13,8 @@
 
   var TARGETS = [
     "dateSelect", "bwPeriodSelect", "overviewDateSelect", "periodDateSelect", "chartDateSelect",
+    // 分组数据有自己独立的日期筛选（按日单日/区间、按月），与页面顶部那个互不影响
+    "groupDateSelect",
     // 三个看板「导入表格」弹窗内的兜底数据统计日期
     "importDate", "bwImportDate"
     /* 「每日新过审素材」页的日期控件保持浏览器原生 <input type="date">：
@@ -169,6 +171,18 @@
   }
 
   function syncText(state) {
+    // 多粒度控件允许业务侧直接改 data-dp-grain（例如分组数据独立切到按月），
+    // 这里以属性为准反查粒度，否则显示文字会与真实粒度不一致（月锚点被按日渲染）。
+    if (state.multiGrain) {
+      var ga = String(state.input.getAttribute("data-dp-grain") || "").toLowerCase();
+      if ((ga === "day" || ga === "week" || ga === "month") && ga !== state.grain) {
+        state.grain = ga;
+        state.weekMode = ga === "week";
+        state.monthMode = ga === "month";
+        state.display.classList.toggle("dp-display-week", ga !== "day");
+        state.pendingStart = null;
+      }
+    }
     var v = readValue(state.input);
     var txt = state.display.querySelector(".dp-text");
     var text;
@@ -185,6 +199,11 @@
   function setGrain(state, g, silent) {
     if (!state.multiGrain) return;
     g = (g === "week" || g === "month") ? g : "day";
+    // 只允许切到控件声明的粒度。分组数据声明的是 day,month，
+    // 若被外部误设成 week 会渲染出一个它不该有的周面板。
+    var allow = String(state.input.getAttribute("data-dp-grains") || "day,week,month")
+      .split(",").map(function (s) { return s.trim().toLowerCase(); });
+    if (allow.indexOf(g) === -1) g = "day";
     state.grain = g;
     state.weekMode = g === "week";
     state.monthMode = g === "month";
@@ -248,7 +267,14 @@
   /** 面板顶部的「按日 / 按周 / 按月」切换条 */
   function grainBar(state) {
     if (!state.multiGrain) return "";
-    var items = [["day", "按日"], ["week", "按周"], ["month", "按月"]];
+    // 粒度按钮按 data-dp-grains 声明来生成，不能写死三档：
+    // 分组数据的控件只声明 day,month（不要周，用户用日期区间替代周维度）。
+    var ALL = [["day", "按日"], ["week", "按周"], ["month", "按月"]];
+    var allow = String(state.input.getAttribute("data-dp-grains") || "day,week,month")
+      .split(",").map(function (s) { return s.trim().toLowerCase(); })
+      .filter(Boolean);
+    var items = ALL.filter(function (it) { return allow.indexOf(it[0]) !== -1; });
+    if (items.length < 2) return "";   // 只有一档就没必要显示切换栏
     return '<div class="dp-grain-bar" role="group" aria-label="日期维度">' +
       items.map(function (it) {
         return '<button type="button" class="dp-grain-btn' +
