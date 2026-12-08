@@ -13,8 +13,6 @@
 
   var TARGETS = [
     "dateSelect", "bwPeriodSelect", "overviewDateSelect", "periodDateSelect", "chartDateSelect",
-    // 分组数据有自己独立的日期筛选（按日单日/区间、按月），与页面顶部那个互不影响
-    "groupDateSelect",
     // 三个看板「导入表格」弹窗内的兜底数据统计日期
     "importDate", "bwImportDate"
     /* 「每日新过审素材」页的日期控件保持浏览器原生 <input type="date">：

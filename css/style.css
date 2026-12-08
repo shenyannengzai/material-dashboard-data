@@ -1025,19 +1025,16 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .copy-table-btn { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .copy-table-btn svg { width: 14px; height: 14px; }
 
-/* 分组数据卡片的右上角：独立日期控件 + 复制按钮并排
- * 与页面顶部那个日期控件互不影响，所以视觉上做得轻一些，
- * 不抢主控件的注意力；窄屏下自动换行，不挤压标题。 */
+/* 分组数据卡片的右上角：现在只剩「复制表格」按钮
+ * 日期筛选已统一到页面顶部，这里不再有第二个日期控件。
+ * 保留容器是为了窄屏下按钮仍然靠右、不挤压标题。 */
 .grp-head-right {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   justify-content: flex-end;
 }
-.grp-head-right .date-control { flex-wrap: nowrap; }
-.grp-head-right .dp-display { min-width: 148px; height: 32px; padding-right: 30px; font-size: 13px; }
 .grp-head-right .copy-table-btn { height: 32px; }
 @media (max-width: 720px) {
   .grp-head-right { width: 100%; justify-content: flex-start; }
-  .grp-head-right .date-control-label { display: inline; }
 }
 .share-table-body { padding: 0; }
 .share-table-wrap { width: 100%; overflow-x: hidden; }
@@ -1480,13 +1477,19 @@ table.mx-table {
 .mx-table thead tr.mx-sum-row th.mx-sum-sub,
 .mx-table thead tr.mx-avg-row th.mx-sum-sub { background: #dfeafc; }
 
-/* 左侧跨两行的「总计 / 日均」标签：上下各占一半，读起来像两行行首 */
 /* 左侧行首标签「总计」「日均」：每行各一个，
-   不做一个跨两行的单元格装两行字——那样会把总计行撑高，两行高低不齐。 */
+   不做一个跨两行的单元格装两行文字——那样会把总计行撑高，两行高低不齐。
+
+   z-index 必须和「日期」那格一样抬到 9。同表头行的成员列也是
+   position:sticky + z-index:3，若标签也只留 3，同层级下 DOM 靠后的
+   成员列会盖住它——横拉之后「总计 / 日均」就被滚过来的数字顶掉了。 */
 .mx-table thead th.mx-row-label {
   text-align: left;
   vertical-align: middle;
   padding: 6px 9px;
+  position: sticky;
+  left: 0;
+  z-index: 9;
   background: #e8f0fd;
   border-right: 1px solid var(--border);
   border-top: 1px solid #d3e0f5;

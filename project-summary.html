@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>汽水创意数据看板 · 数据概览</title>
-  <link rel="stylesheet" href="css/style.css?v=50">
+  <link rel="stylesheet" href="css/style.css?v=51">
   <script src="js/access-gate.js?v=10"></script>
   <!-- 首屏防跳：在首次绘制前定好侧边栏展开状态（不依赖外部文件） -->
   <script>
@@ -168,12 +168,14 @@
             <span id="lastUpdated">—</span>
           </div>
           <div class="context-right">
-            <!-- 日期维度（按日/按周/按月）已内嵌到日历面板中，这里只留日期控件 -->
+            <!-- 全页只有一个日期控件：项目概览、分方向数据、分组数据共用。
+                 维度只有「按日」和「按月」——按日可点单日、也可连点两天选区间；
+                 要看某周直接选那 7 天区间即可，所以不设按周。 -->
             <label class="date-control">
               <span class="date-control-label" id="dpDateLabel">查看日期</span>
               <input id="overviewDateSelect" class="input" type="date" aria-label="选择查看日期"
-                     title="点击打开日历：可按日（支持区间）/ 按周 / 按月切换"
-                     data-dp-grains="day,week,month" data-dp-grain="day">
+                     title="点击打开日历：按日可点单日、连点两天选区间；也可切到按月"
+                     data-dp-grains="day,month" data-dp-grain="day">
             </label>
             <span id="syncBadge" class="sync-badge sync-cloud" title="数据实时同步云端，分享链接即可查看">
               <span class="sync-dot"></span><span id="syncBadgeText">实时共享</span>
@@ -267,15 +269,8 @@
               <div class="card-head">
                 <div><h2 id="grpTitle">分组数据</h2><p id="grpSubtitle">按素材名称代号拆分消耗 · 小组消耗 = 组长 + 后期 · 编导不计入组总</p></div>
                 <div class="grp-head-right">
-                  <!-- 分组数据有自己独立的日期筛选，与页面顶部那个互不影响：
-                       按日时可点单日、也可连点两天成区间；按月时看整月汇总。 -->
-                  <label class="date-control">
-                    <span class="date-control-label">分组日期</span>
-                    <input id="groupDateSelect" class="input" type="date"
-                           aria-label="选择分组数据的日期"
-                           title="点击打开日历：按日可点单日、连点两天选区间；也可切到按月"
-                           data-dp-grains="day,month" data-dp-grain="day">
-                  </label>
+                  <!-- 日期筛选已统一到页面顶部那一个控件，这里只留复制按钮。
+                       分组表跟着顶部日期走：单日看一天，区间看逐日明细 + 表头总计/日均。 -->
                   <button id="grpMatrixCopyBtn" class="btn btn-ghost btn-sm copy-table-btn" type="button">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>
@@ -324,7 +319,7 @@
   <script src="js/cloud.js?v=27"></script>
   <script src="js/share.js?v=16"></script>
   <script src="js/auto-publish.js?v=13"></script>
-  <script src="js/date-picker.js?v=13"></script>
-  <script src="js/overview.js?v=36"></script>
+  <script src="js/date-picker.js?v=14"></script>
+  <script src="js/overview.js?v=37"></script>
 </body>
 </html>
