@@ -323,11 +323,17 @@
         (disabled ? " disabled" : "") + ">" + d + "</button>";
     }
 
-    var tip = pend
-      ? "已选 " + pend + "，再点一天作为结束日（同一天 = 单日）"
-      : (r && r.isRange
-        ? "当前区间 " + rangeLabel(r) + " · 再点一天重新开始选择"
-        : "点一天选单日；连点两天汇总区间");
+    // 提示文案要与实际交互一致：普通日历点一次就选中，不存在「连点两天」
+    var tip;
+    if (!state.multiGrain) {
+      tip = "点一天即选中";
+    } else if (pend) {
+      tip = "已选 " + pend + "，再点一天作为结束日（同一天 = 单日）";
+    } else if (r && r.isRange) {
+      tip = "当前区间 " + rangeLabel(r) + " · 再点一天重新开始选择";
+    } else {
+      tip = "点一天选单日；连点两天汇总区间";
+    }
     state.panel.innerHTML = grainBar(state) + head + wd +
       '<div class="dp-days">' + cells + "</div>" +
       '<div class="dp-tip">' + tip + "</div>";
@@ -355,15 +361,34 @@
   }
 
   /**
-   * 两次点击确定结果：
-   *   第 1 次 → 记为待定起点，面板不关闭，提示再点一天；
-   *   第 2 次 → 与起点相同则单日，不同则按升序成区间。
+   * 点击行为分两种，**按控件是否声明 data-dp-grains 来分流**：
+   *
+   * ① 普通单日控件（数据概览以外的所有页面）—— 点一次即选中并关闭。
+   *    这是最符合直觉的行为：用户点某一天就是想看那天，不该被要求再点一次。
+   *    2026-12-08 修正：区间逻辑一度对所有控件生效，导致这些页面也要点两次，
+   *    属于误伤，已按下面的分流收回。
+   *
+   * ② 多粒度控件（目前只有 project-summary.html 的 overviewDateSelect，
+   *    它声明了 data-dp-grains="day,week,month"）—— 保留两次点击的区间能力：
+   *      第 1 次 → 记为待定起点，面板不关闭，提示再点一天；
+   *      第 2 次 → 与起点相同则单日，不同则按升序成区间。
+   *    这里的两次点击是区间选择必需的，不能简化。
    *
    * 注意：<input type="date"> 拒绝非日期字符串，写 "a~b" 会变成空值，
    * 因此区间放在 data-dp-range 属性里，input.value 只保存起始日，
    * 业务侧通过 getValue() 读取完整取值。
    */
   function handleDayClick(state, val) {
+    // ① 普通日历：一次点击直接落定，立即关闭面板
+    if (!state.multiGrain) {
+      state.pendingStart = null;
+      writeValue(state, val);
+      syncText(state);
+      close(state);
+      return;
+    }
+
+    // ② 数据概览的多粒度日历：保留区间选择的两步交互
     if (!state.pendingStart) {
       state.pendingStart = val;
       renderPanel(state);
