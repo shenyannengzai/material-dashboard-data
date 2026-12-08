@@ -1,13 +1,13 @@
 {
-  "version": "20261208030540",
-  "generated_at": "2026-12-08 11:05:30",
+  "version": "20261208031030",
+  "generated_at": "2026-12-08 11:10:20",
   "source": "dashboard",
   "detail": "full",
   "remote": "",
   "counts": {
     "daily_dates": 36,
     "review_dates": 12,
-    "biweekly_periods": 1,
+    "biweekly_periods": 3,
     "rules": 52,
     "charts": 10
   }
