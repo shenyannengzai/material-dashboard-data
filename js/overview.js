@@ -57,17 +57,19 @@
   function wan(n) { return "¥" + ((Number(n) || 0) / 10000).toFixed(2) + "万"; }
 
   /**
-   * 分组表的金额格式：**按原表的元值显示，保留两位小数**，不加「万」。
+   * 分组表的金额格式：**按原表的元值显示，保留两位小数，不加千分位**。
    *
    * 分组数据是逐日明细，用户要拿它跟底表逐行核对、还要复制到 Excel 里算，
    * 换成「万」之后原值就丢了精度也丢了可比性（比如 143774.79 会变成 14.38万，
    * 差 5 块钱看不出来）。所以这里跟底表保持一致的口径。
+   *
+   * 不加千分位（用户明确要求）：表很宽、列很多，逗号会让每列再宽一截；
+   * 而且整列右对齐 + tabular-nums，位数本来就能对齐着读。
    */
   function yuanCell(v) {
     var n = Number(v);
     if (!n) return "—";
-    // 千分位 + 两位小数，长数字读起来才不至于数错位数
-    return n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return n.toFixed(2);
   }
 
   /** 带 ¥ 的元值，用于「共 ¥X」这类描述性文案 */
