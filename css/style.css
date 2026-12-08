@@ -1457,6 +1457,49 @@ table.mx-table {
   border-left: 1px solid var(--border);
 }
 
+/* ---------- 表头里的「总计 / 日均」两行 ----------
+ * 挂在成员名下面，比底部合计更常看：横向滚到任何一列，
+ * 纵向都能读到该列的总计与日均。
+ * 第三行（总计）用浅蓝压一档，第四行（日均）更淡，形成层次，
+ * 避免和上面的成员名糊成一片。 */
+.mx-table thead tr.mx-sum-row th {
+  background: #e8f0fd;
+  font-weight: 700;
+  color: var(--text);
+  border-top: 1px solid #d3e0f5;
+}
+.mx-table thead tr.mx-avg-row th {
+  background: #f4f7fd;
+  font-weight: 600;
+  color: var(--text-soft);
+  font-size: 11.5px;
+}
+/* 两行里的小计列（组的合计）要跟数据区的小计列同色系，否则列语义会断。
+   class 由 JS 按实际组结构打上（mx-sum-sub），不再用 :nth-child(5n) 猜位置——
+   每组人数和组数都是动态的，猜出来的位置命不中真正的子计列。 */
+.mx-table thead tr.mx-sum-row th.mx-sum-sub,
+.mx-table thead tr.mx-avg-row th.mx-sum-sub { background: #dfeafc; }
+
+/* 左侧跨两行的「总计 / 日均」标签：上下各占一半，读起来像两行行首 */
+/* 左侧行首标签「总计」「日均」：每行各一个，
+   不做一个跨两行的单元格装两行字——那样会把总计行撑高，两行高低不齐。 */
+.mx-table thead th.mx-row-label {
+  text-align: left;
+  vertical-align: middle;
+  padding: 6px 9px;
+  background: #e8f0fd;
+  border-right: 1px solid var(--border);
+  border-top: 1px solid #d3e0f5;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: .04em;
+}
+.mx-table thead tr.mx-avg-row th.mx-row-label {
+  background: #f4f7fd;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
 /* ---------- 数据行 ---------- */
 .mx-table tbody td {
   padding: 8px 12px;
@@ -1511,7 +1554,9 @@ table.mx-table {
 .mx-table.mx-compact { font-size: 12px; }
 .mx-table.mx-compact .mx-date { padding-right: 10px; }
 
-/* ---------- 合计行 ---------- */
+/* ---------- 合计行（保留样式，当前分组表已把总计/日均移到表头） ----------
+ * 2026-12-08：总计与日均挂到成员名下方之后，表格不再用 <tfoot>。
+ * 这套样式留着是为了别的表格若要用 tfoot 时不用重写。 */
 .mx-table tfoot td {
   position: sticky;
   bottom: 0;

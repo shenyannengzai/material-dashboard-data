@@ -121,8 +121,9 @@
   // 「复制表格」表头要跟着形态变，但不能去读顶部的 GRAIN，
   // 所以由 renderGroups() 在渲染时把结论写在这里。
   var grpView = "single";
-  // 汇总行数据（多天时才有），复制到表格时要带上，保持「每天一行 + 末行合计」
-  var grpFooter = null;
+  // 表头里的「总计 / 日均」两行（多天时才有），复制到表格时要带上，
+  // 保持「每天一行 + 总计 + 日均」与页面一致
+  var grpSummary = null;
 
   /** 周期起点 key：周=所在周一，月=1 日，日=自身 */
   function periodStartKey(dateStr, grain) {
@@ -1073,7 +1074,7 @@
     if (!ap) {
       // 清掉上一轮的缓存，否则「复制表格」会把旧数据连同旧汇总一起复制出去
       matrixData = null;
-      grpFooter = null;
+      grpSummary = null;
       body.innerHTML = '<div class="empty-state"><strong>暂无分组数据</strong>' +
         "该" + (grain === "month" ? "月" : "日期") + "范围内没有已刷新的全量底表</div>";
       return;
@@ -1097,8 +1098,8 @@
       return { date: d, agg: rec && rec.groupAgg ? rec.groupAgg : null };
     }).filter(function (r) { return r.agg; });
 
-    // 只有多天时汇总行才有意义；单日那行本身就是合计，再加一行纯属重复
-    var showFooter = rowsData.length > 1;
+    // 多天时表头才有「总计 / 日均」两行；单日那三行完全重复
+    var showSummary = rowsData.length > 1;
 
     if (title) {
       title.textContent = "分组数据 · " + (isDay ? "单日明细"
@@ -1111,7 +1112,7 @@
             ? ("该日各成员消耗与小组小计 · " + shareNote)
             : ("该日暂无分组数据 · " + shareNote))
         : ((isRangeView ? "区间 " : "本月 ") + range.start + " ~ " + range.end +
-           " · 逐日明细" + (showFooter ? "，末行为汇总" : "") +
+           " · 逐日明细" + (showSummary ? "，表头名字下方为该列总计 / 日均" : "") +
            " · 共 " + rowsData.length + " 天 · " + shareNote);
     }
 
@@ -1122,31 +1123,9 @@
           : ("该" + (isRangeView ? "区间" : "月") + "内没有已刷新的底表数据，请换个日期或先导入底表")) +
         "</div>";
       matrixData = null;
-      grpFooter = null;
+      grpSummary = null;
       return;
     }
-
-    /* ---------------- 两级表头 ---------------- */
-    // 三种形态的行都是「某一天」，所以末列统一叫「当日合计」；
-    // 汇总体现在表格最下面那一行，不再和表头混在一起叫「本期合计」。
-    var head1 = '<tr>' +
-      '<th class="mx-date" rowspan="2">日期</th>';
-    cols.forEach(function (c) {
-      head1 += '<th class="mx-group" colspan="' + (c.members.length + 1) + '">' + window.Utils.escapeHtml(c.group) + '</th>';
-    });
-    head1 += '<th class="mx-group" rowspan="2">其他</th>' +
-      '<th class="mx-total" rowspan="2">当日合计</th></tr>';
-
-    var head2 = '<tr>';
-    cols.forEach(function (c) {
-      c.members.forEach(function (m) {
-        head2 += '<th class="mx-member' + (m.role === "编导" ? " mx-director" : "") + '" ' +
-          'title="' + window.Utils.escapeHtml(m.name + "（" + m.role + "）") + '">' +
-          window.Utils.escapeHtml(m.name) + '</th>';
-      });
-      head2 += '<th class="mx-subtotal" title="组长 + 后期 + 其他均摊">小计</th>';
-    });
-    head2 += '</tr>';
 
     /* ---------------- 数据行 ---------------- */
     matrixData = [];   // 供复制功能取数，避免复制时再去 DOM 里抠文本
@@ -1188,36 +1167,90 @@
       return line.join('');
     }).join('');
 
-    /* ---------------- 汇总行 ----------------
-     * 多天（区间 / 月）时给出「合计」：逐列相加，作为表格最后一行。
-     * 单日时那一行本身就是合计，不再重复。
+    /* ---------------- 逐列汇总：总计 / 日均 ----------------
+     * 按列纵向相加得到「总计」，再除以有数据天数得到「日均」。
+     * 这两行挂在表头里（名字下面），因为它比底部合计更常看：
+     * 横向滚到任何一列，纵向都能读到该列的总计与日均。
+     * 单日时总计=日均=当日值，三行完全重复，所以只在多天时显示。
      */
-    var sumIdx = new Array(cols.reduce(function (n, c) { return n + c.members.length + 1; }, 0) + 2).fill(0);
+    var colCount = cols.reduce(function (n, c) { return n + c.members.length + 1; }, 0) + 2;
+    var sumIdx = new Array(colCount).fill(0);
     rowsData.forEach(function (r, ri) {
       for (var i = 1; i < matrixData[ri].cells.length; i++) {
         sumIdx[i - 1] = (sumIdx[i - 1] || 0) + (Number(matrixData[ri].cells[i]) || 0);
       }
     });
     var grand = sumIdx[sumIdx.length - 1] || 0;
-    var sumTds = sumIdx.map(function (v) {
-      return '<td class="mx-footer-cell">' + yuanCell(v) + '</td>';
+    var dayCount = rowsData.length;
+    var showSummary = dayCount > 1;
+
+    /* 标记哪些列是「小组小计」。
+     * 不能用 :nth-child(5n) 去猜——每组人数不同，列宽和组数也会变，
+     * 猜出来的位置基本命不中真正的子计列。这里按生成顺序同步打标。 */
+    var subFlags = [];
+    cols.forEach(function (c) {
+      c.members.forEach(function () { subFlags.push(false); });
+      subFlags.push(true);    // 小组小计
+    });
+    subFlags.push(false);     // 其他
+    subFlags.push(false);     // 当日合计
+
+    var sumTds = sumIdx.map(function (v, i) {
+      return '<th class="mx-sum-cell' + (subFlags[i] ? " mx-sum-sub" : "") + '">' +
+        yuanCell(v) + '</th>';
+    }).join('');
+    var avgTds = sumIdx.map(function (v, i) {
+      return '<th class="mx-avg-cell' + (subFlags[i] ? " mx-sum-sub" : "") + '">' +
+        yuanCell(dayCount ? v / dayCount : 0) + '</th>';
     }).join('');
 
-    // 汇总行也登记一份，复制到表格时「每天一行 + 末行合计」结构完整
-    grpFooter = {
-      cells: ["合计"].concat(sumIdx.map(function (v) { return v || 0; }))
-    };
+    /* ---------------- 表头（4 行） ----------------
+     * 1) 组名 / 日期 / 其他 / 当日合计
+     * 2) 成员名 + 小计
+     * 3) 总计 —— 挂在该成员名正下方
+     * 4) 日均 —— 再往下一行
+     * 后两行用 rowspan=2 让「日期 / 其他 / 当日合计」跨过，标题只出现一次。
+     */
+    var head1 = '<tr>' +
+      '<th class="mx-date" rowspan="2">日期</th>';
+    cols.forEach(function (c) {
+      head1 += '<th class="mx-group" colspan="' + (c.members.length + 1) + '">' +
+        window.Utils.escapeHtml(c.group) + '</th>';
+    });
+    head1 += '<th class="mx-group" rowspan="2">其他</th>' +
+      '<th class="mx-total" rowspan="2">当日合计</th></tr>';
 
-    var footHtml = showFooter
-      ? '<tfoot><tr><td class="mx-date mx-footer-head">合计（' + rowsData.length + ' 天）</td>' +
-        sumTds + '</tr></tfoot>'
+    var head2 = '<tr>';
+    cols.forEach(function (c) {
+      c.members.forEach(function (m) {
+        head2 += '<th class="mx-member' + (m.role === "编导" ? " mx-director" : "") + '" ' +
+          'title="' + window.Utils.escapeHtml(m.name + "（" + m.role + "）") + '">' +
+          window.Utils.escapeHtml(m.name) + '</th>';
+      });
+      head2 += '<th class="mx-subtotal" title="组长 + 后期 + 其他均摊">小计</th>';
+    });
+    head2 += '</tr>';
+
+    // 左侧标签不用一个跨两行的单元格装两行文字——那样会把总计行撑高、
+    // 和日均行高低不齐。改成每行各带一个标签，两行高度自然一致。
+    var sumRows = showSummary
+      ? '<tr class="mx-sum-row">' +
+          '<th class="mx-date mx-row-label">总计</th>' + sumTds + '</tr>' +
+        '<tr class="mx-avg-row">' +
+          '<th class="mx-date mx-row-label">日均</th>' + avgTds + '</tr>'
       : '';
+
+    // 汇总行也登记一份，复制到表格时结构与页面一致
+    grpSummary = showSummary ? {
+      dayCount: dayCount,
+      total: ["总计"].concat(sumIdx.map(function (v) { return v || 0; })),
+      avg: ["日均"].concat(sumIdx.map(function (v) { return dayCount ? (v || 0) / dayCount : 0; }))
+    } : null;
 
     body.innerHTML =
       '<div class="table-wrap mx-wrap"><table class="data-table mx-table mx-compact">' +
-        '<thead>' + head1 + head2 + '</thead>' +
+        '<thead>' + head1 + head2 + sumRows + '</thead>' +
         '<tbody>' + bodyRows + '</tbody>' +
-        footHtml +
       '</table></div>' +
       '<div class="source-body" style="border-top:1px solid var(--border)">' +
         '<div class="source-row"><span class="source-label">口径说明</span><span>' +
@@ -1225,7 +1258,8 @@
           '取自每日底表全量素材（非仅 TOP20）；' +
           '「小计」= 该组组长 + 后期消耗 + 「其他」均摊份额（其他 ÷ 小组数），编导列单独展示、不计入小计；' +
           '「其他」列展示未命中任何组长/后期代号的原始消耗，仅作核对，已按份计入各小计，不再单独累加；' +
-          '每行「当日合计」= 三个小计之和；末行「合计」= 各日相加</span></div>' +
+          '每行「当日合计」= 三个小计之和；表头「总计」= 各日相加，「日均」= 总计 ÷ ' +
+          dayCount + ' 天</span></div>' +
         '<div class="source-row"><span class="source-label">数据范围</span><span>' +
           (isDay
             ? (rowsData.length + ' 天 · 共 ' + yuanLabel(grand))
@@ -1234,6 +1268,28 @@
                ' · 含 ' + rowsData.length + ' 个有数据日 · 共 ' + yuanLabel(grand))) +
           '</span></div>' +
       '</div>';
+
+    // 表头 4 行都要吸顶，硬编码 top 会随行高变化留缝，所以在渲染后按实测高度逐行赋值
+    syncStickyHeaderTops(body);
+  }
+
+  /**
+   * 给多行表头逐行写入 sticky 的 top 偏移。
+   * 行高受字号、缩放、字体加载影响，写死像素值在某个环境下必然对不齐，
+   * 所以每次渲染后按真实高度累加一遍。
+   */
+  function syncStickyHeaderTops(root) {
+    var thead = root.querySelector(".mx-table thead");
+    if (!thead) return;
+    var rows = thead.querySelectorAll(":scope > tr");
+    var acc = 0;
+    Array.prototype.forEach.call(rows, function (tr) {
+      var h = tr.getBoundingClientRect().height;
+      Array.prototype.forEach.call(tr.children, function (th) {
+        th.style.top = acc + "px";
+      });
+      acc += h;
+    });
   }
 
   function renderEmpty() {
@@ -1568,7 +1624,9 @@
         return;
       }
       // 表头与表格一致：日期 + 各组(成员…+小计) + 其他 + 当日合计
-      // 表头统一「当日合计」——每一行都是一天；总量的信息在末行「合计（N 天）」里
+      // 每一行都是一天，所以末列叫「当日合计」；总量与时序均值在页面里挂在
+      // 名字下面（总计 / 日均两行）。复制时把这两行放到**最前面**，
+      // 因为它们是汇总性质、且行数少，粘进 Excel 后一眼就能对账。
       var cols = matrixColumns();
       var head = ["日期"];
       cols.forEach(function (c) {
@@ -1586,12 +1644,12 @@
           return n ? n.toFixed(2) : "";
         }).join("\t");
       };
-      matrixData.forEach(function (row) { lines.push(fmtRow(row.cells)); });
-      // 带汇总行一起复制，粘进表格后「每天 + 合计」结构不丢
-      if (grpFooter && grpFooter.cells) {
-        grpFooter.cells[0] = "合计（" + matrixData.length + " 天）";
-        lines.push(fmtRow(grpFooter.cells));
+      // 先放总计 / 日均，再放逐日明细
+      if (grpSummary) {
+        lines.push(fmtRow(grpSummary.total));
+        lines.push(fmtRow(grpSummary.avg));
       }
+      matrixData.forEach(function (row) { lines.push(fmtRow(row.cells)); });
       var text = lines.join("\r\n");
 
       var done = function () {
