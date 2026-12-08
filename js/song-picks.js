@@ -249,24 +249,31 @@
   }
 
   /**
-   * 热点链接该指向哪里。
+   * 热点卡片该带哪些出口。
    *
-   * 2026-12-08 修：原先整张卡片 `<a href="https://www.douyin.com/hot/<sentence_id>">`。
-   * 实测这个地址**并不可靠** —— 同一份数据里两条：
-   *   /hot/2785995 → 302 到真实视频页，正常
-   *   /hot/2786296 → 「你要观看的视频不存在」
-   * sentence_id 只在当天热榜有效期内能映射到具体视频；话题下架、视频被删、
-   * 榜单刷新后它就变成死地址。而历史累积会把这条记录留 14 天，于是
-   * 「昨天还能点、今天点进去是空白页」。
+   * 背景（2026-12-08 两次实测）：
+   * 原先整张卡片是 `<a href="https://www.douyin.com/hot/<sentence_id>">`。
+   * 我用真实浏览器逐条打开验证，结论是这类 URL **隔天必失效**：
    *
-   * 关键限制：**服务端和客户端都无法预先判断死活**。
-   *   · 服务端：两个 id 的 HTTP 状态码都是 200（抖音返回反爬壳页），探测不出来
-   *   · 客户端：跨域拿不到目标页 DOM，跳过去才知道
-   * 所以不赌「哪个 id 还有效」，改为**保证显眼入口永不失效**：
-   *   ① 歌名 → 抖音热点榜首页 /hot，任何时候都能打开，且能顺手看到当下热点
-   *   ② 「搜这个话题」→ 按话题词搜，精准且永远有结果
-   *   ③ 「直达视频」→ 仅在原有 sentence_id 时给出，作为副入口（可能已下架）
-   * 用户再也不会因为点最显眼的位置而撞上「视频不存在」。
+   *   甲亢哥 ... (今天 12-08 抓的) /hot/2787348 → ✅ 302 到视频页
+   *   李荣浩 ... (昨天 12-07 抓的) /hot/2785995 → ❌ 「你要观看的视频不存在」
+   *   宝石老舅... (昨天 12-07 抓的) /hot/2786296 → ❌ 「你要观看的视频不存在」
+   *
+   * 李荣浩那条昨天还是好的、今天就不行了 —— sentence_id 是抖音热榜的
+   * 内部条目号，只在当天有效期内能映射到视频。
+   *
+   * 也试过用 group_id 拼 /video/<group_id>（永久视频地址的格式），同样不可靠：
+   * 「甲亢哥与田一名合唱」的 group_id 打开仍是「视频不存在」。
+   *
+   * 所以现在**彻底不给详情链接**。理由很直接：
+   * 留一个注定会撞上「视频不存在」的入口，比没有入口更伤 ——
+   * 用户会以为看板做坏了，而不是抖音把视频删了。
+   * 服务端和客户端都探测不出死链（服务端一律 200 返回反爬壳页，
+   * 客户端跨域读不到目标页），没有「先验证再显示」的余地。
+   *
+   * 现在只给两个稳定出口：
+   *   ① 歌名 → 抖音热榜首页 /hot（实测稳定，任何时候都能打开）
+   *   ② 「搜这个话题」→ /search/<话题词>（按词检索，不依赖条目存活）
    */
   var TOPIC_HOME = "https://www.douyin.com/hot";
 
@@ -275,14 +282,7 @@
       ("https://www.douyin.com/search/" + encodeURIComponent(t.word || ""));
   }
 
-  /** 详情页地址：只有抓取时拿到过 sentence_id 的条目才有 */
-  function detailUrlOf(t) {
-    var u = String(t.url || "");
-    return /douyin\.com\/hot\/\d+/.test(u) ? u : "";
-  }
-
   function topicCardHtml(t, head, meta) {
-    var detail = detailUrlOf(t);
     var search = searchUrlOf(t);
     var hits = (t.hits || []).slice(0, 3).map(function (h) {
       return '<span class="topic-tag">' + esc(h) + "</span>";
@@ -297,13 +297,7 @@
         '<div class="topic-tags">' + hits + "</div>" +
         '<div class="topic-links">' +
           '<a class="topic-link" href="' + esc(search) + '" target="_blank" ' +
-            'rel="noopener noreferrer">搜这个话题 ↗</a>' +
-          (detail
-            ? '<a class="topic-link topic-link-quiet" href="' + esc(detail) + '" ' +
-                'target="_blank" rel="noopener noreferrer" ' +
-                'title="直达当天的视频页；若话题已下架会提示视频不存在，可改用左侧搜索">' +
-                "直达视频 ↗</a>"
-            : "") +
+            'rel="noopener noreferrer">去抖音搜这个话题 ↗</a>' +
         "</div>" +
       "</div>" +
     "</div>";

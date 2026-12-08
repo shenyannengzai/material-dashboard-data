@@ -151,7 +151,8 @@
 .topic-tag { padding:2px 7px; border-radius:5px; background:#f1f5f9;
   color:var(--text-soft); font-size:10.5px; line-height:1.6; }
 
-/* 两个跳转入口：搜索为主、详情为副 */
+/* 跳转入口：只保留「去抖音搜这个话题」。
+   详情页链接 /hot/<id> 已移除 —— 实测隔天必失效（详见 song-picks.js 顶部注释） */
 .topic-links { display:flex; flex-wrap:wrap; gap:10px; margin-top:2px; }
 .topic-link {
   font-size:11.5px; font-weight:600; color:var(--primary); text-decoration:none;
@@ -159,9 +160,6 @@
 }
 .topic-link:hover { text-decoration:underline; }
 .topic-link:focus-visible { outline:2px solid var(--primary); outline-offset:2px; border-radius:3px; }
-/* 详情页可能已下架，视觉上压低一档，避免用户以为它一定有效 */
-.topic-link-quiet { color:var(--text-soft); font-weight:500; }
-.topic-link-quiet:hover { color:var(--primary); }
 .topic-rank { position:absolute; top:10px; right:10px; min-width:20px; height:20px;
   padding:0 5px; border-radius:6px; background:rgba(15,23,42,.06);
   color:var(--text-soft); font-size:11px; font-weight:600;
