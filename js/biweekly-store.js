@@ -63,6 +63,66 @@ window.BWStore = (function () {
     },
     getData: function (period) { return getState().periods[period] || null; },
     hasPeriod: function (period) { return !!getState().periods[period]; },
+
+    /**
+     * 双周数据的口径决定日期筛选是**单日**维度：
+     * 每一期统计的是「近双周上传的素材，在该期起止日内的消耗」，
+     * 所以用户想看某天的情况，就是问「这一天落在哪一期里」。
+     *
+     * 一期的起止日从 record.dateRange（如 2026-11-06~2026-11-25）解析，
+     * 拿不到再退回键名本身（键名既可能是单日 "2026-11-22" 也可能是区间串）。
+     */
+    rangeOf: function (period) {
+      var rec = this.getData(period);
+      var r = (rec && rec.dateRange) || period || "";
+      return String(r);
+    },
+
+    /** 某期覆盖的起止日 → {start, end}；单日则 start===end */
+    boundsOf: function (period) {
+      var m = String(this.rangeOf(period)).match(
+        /(\d{4}-\d{2}-\d{2})\s*[~～]\s*(\d{4}-\d{2}-\d{2})/);
+      if (m) return { start: m[1], end: m[2] };
+      var one = String(this.rangeOf(period)).match(/(\d{4}-\d{2}-\d{2})/);
+      return one ? { start: one[1], end: one[1] } : null;
+    },
+
+    /**
+     * 把某一天映射回覆盖它的那一期（日期筛选的核心）。
+     * 优先精确命中同一天；否则找 start<=day<=end 的那一期；
+     * 多期重叠时取起止最窄的一条（更贴合该日）。
+     */
+    periodForDate: function (day) {
+      var d = String(day || "").slice(0, 10);
+      if (!d) return null;
+      var periods = this.getPeriods();
+      if (!periods.length) return null;
+      if (this.hasPeriod(d)) return d;
+
+      var hit = null, width = Infinity;
+      for (var i = 0; i < periods.length; i++) {
+        var b = this.boundsOf(periods[i]);
+        if (!b) continue;
+        if (d >= b.start && d <= b.end) {
+          var w = new Date(b.end) - new Date(b.start);
+          if (w < width) { width = w; hit = periods[i]; }
+        }
+      }
+      if (hit) return hit;
+
+      // 落在所有期之外：退回「起止日离该天最近」的一期，避免面板整片禁用
+      var near = null, best = Infinity;
+      for (var j = 0; j < periods.length; j++) {
+        var bb = this.boundsOf(periods[j]);
+        if (!bb) continue;
+        var dist = d < bb.start
+          ? new Date(bb.start) - new Date(d)
+          : (d > bb.end ? new Date(d) - new Date(bb.end) : 0);
+        if (dist < best) { best = dist; near = periods[j]; }
+      }
+      return near;
+    },
+
     addData: function (period, record) { getState().periods[period] = record; persist(); emitChange("add", period); },
     removeData: function (period) { delete getState().periods[period]; persist(); emitChange("remove", period); },
     replaceAll: function (periods) { getState().periods = periods || {}; persist(); }, // 云端拉取调用，不回推

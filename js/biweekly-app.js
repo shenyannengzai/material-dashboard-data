@@ -1,6 +1,9 @@
 (function () {
   var currentPeriod = null;
   var userPickedPeriod = false; // 用户是否手动切换过周期；避免云端补齐后覆盖用户选择
+  // 用户在日历上挑的那一天（单日维度）。一期跨多天时要记住挑的是哪天，
+  // 否则 render() 一刷新就会被期的代表日覆盖掉，日历看起来像"没选中"。
+  var pickedDate = "";
   var pending = null;
   var uploadedText = "";
   var activeTab = "upload";
@@ -88,12 +91,44 @@
     // 这样云端快照补齐后会自动从残缺的单日周期切回 271 条主周期。
     if (!userPickedPeriod || !currentPeriod || periods.indexOf(currentPeriod) === -1) {
       currentPeriod = pickDefaultPeriod(periods);
+      // 自动选期时，日历显示该期的代表日（起始日），不残留上一次手挑的日子
+      var autoB = BWStore.boundsOf(currentPeriod);
+      pickedDate = autoB ? autoB.start : "";
     }
 
-    // periods 按日期倒序返回：末尾是最早周期，首位是最新周期
-    periodSelect.min = periods[periods.length - 1];
-    periodSelect.max = periods[0];
-    periodSelect.value = currentPeriod;
+    // periods 按日期倒序返回：末尾是最早周期，首位是最新周期。
+    //
+    // 日期筛选是**单日**维度：一期统计的是「近双周上传的素材在该期起止日内的消耗」，
+    // 所以日历要让人按「天」去挑，再由那一天反查覆盖它的期。
+    //
+    // 这里必须给 min/max 真正的**单日**边界：
+    // 旧代码直接把区间串（2026-11-06~2026-11-25）赋给 min/max，
+    // 字符串比较下一个普通日期都"大于"这个串，整月格子全被判成禁用。
+    var boundsAll = null;
+    for (var bi = 0; bi < periods.length; bi++) {
+      var b1 = BWStore.boundsOf(periods[bi]);
+      if (!b1) continue;
+      if (!boundsAll) boundsAll = { start: b1.start, end: b1.end };
+      else {
+        if (b1.start < boundsAll.start) boundsAll.start = b1.start;
+        if (b1.end > boundsAll.end) boundsAll.end = b1.end;
+      }
+    }
+    if (boundsAll) {
+      periodSelect.min = boundsAll.start;
+      periodSelect.max = boundsAll.end;
+    } else {
+      // 连 dateRange 都解析不出来时不设边界，宁可放宽也不要全禁用
+      periodSelect.removeAttribute("min");
+      periodSelect.removeAttribute("max");
+    }
+
+    var curBounds = BWStore.boundsOf(currentPeriod);
+    // 输入框显示「用户挑的那一天」；没挑过就用该期的起始日做代表
+    periodSelect.value = pickedDate && curBounds &&
+      pickedDate >= curBounds.start && pickedDate <= curBounds.end
+      ? pickedDate
+      : (curBounds ? curBounds.start : currentPeriod);
 
     var record = BWStore.getData(currentPeriod);
     var creation = record.creationRange ? " · 素材创建 " + record.creationRange : "";
@@ -108,17 +143,29 @@
   periodSelect.addEventListener("change", function () {
     var selected = this.value;
     if (!selected) {
-      this.value = currentPeriod || "";
+      this.value = pickedDate || currentPeriod || "";
       return;
     }
-    if (BWStore.getPeriods().indexOf(selected) === -1) {
+    // 用户在日历上挑的是**某一天**，要反查这一天落在哪一期。
+    // 旧代码拿单日去 periods 里做 indexOf，而 periods 的键是区间串，
+    // 永远匹配不上 —— 于是无论点哪天都弹「该日期暂无数据」。这是本次修的核心。
+    var day = String(selected).slice(0, 10);
+    var period = BWStore.periodForDate(day);
+    if (!period) {
       showToast("该日期暂无数据，请选择已有数据的日期", true);
-      this.value = currentPeriod || "";
+      this.value = pickedDate || currentPeriod || "";
       return;
     }
-    currentPeriod = selected;
+    pickedDate = day;
+    currentPeriod = period;
     userPickedPeriod = true; // 用户主动选择后固定下来，不再被自动纠正
     render();
+
+    // 一期通常跨多天，让用户确认「这一天属于哪一期」，避免以为数据对不上
+    var b = BWStore.boundsOf(period);
+    if (b && b.start !== b.end && day >= b.start && day <= b.end) {
+      showToast("已定位到 " + day + " 所在的统计期：" + b.start + " ~ " + b.end, false);
+    }
   });
 
   periodSelect.addEventListener("click", function () {
