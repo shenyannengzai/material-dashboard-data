@@ -376,6 +376,9 @@ window.Cloud = (function () {
       dayRecords: row.day_records == null ? (row.rows || []).length : Number(row.day_records),
       top20Total: row.top20_total == null ? null : Number(row.top20_total),
       groupAgg: row.group_agg || null,
+      // 归类签名：规则增删人员后据此重算分组结果。
+      // 历史数据没有这个字段（为 null），重算时自动跳过并在界面说明。
+      groupSigs: row.group_sigs || null,
       source: row.source || "云端共享",
       updatedAt: row.updated_at || ""
     };
@@ -389,6 +392,7 @@ window.Cloud = (function () {
       day_records: record.dayRecords,
       top20_total: record.top20Total,
       group_agg: record.groupAgg || null,
+      group_sigs: record.groupSigs || null,
       source: record.source,
       updated_at: record.updatedAt
     };

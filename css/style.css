@@ -309,6 +309,12 @@ input.dp-native {
 .btn-ghost { background: transparent; color: var(--text-soft); }
 .btn-ghost:hover { background: var(--surface-soft); }
 
+/* 「重算分组结果」：不是常规操作，用琥珀色提示「这里有件事等你确认」。
+   平时 hidden，改了小组人员才出现，避免长期占据工具栏注意力。 */
+.btn-warn { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+.btn-warn:hover { background: #fde68a; border-color: #f59e0b; }
+.btn-warn:disabled { background: #f8fafc; color: var(--muted); border-color: var(--border); cursor: not-allowed; }
+
 .btn-block { width: 100%; }
 .btn-sm { height: 32px; padding: 0 12px; font-size: 12px; }
 

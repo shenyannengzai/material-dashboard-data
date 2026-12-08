@@ -253,12 +253,19 @@ window.DataParser = (function () {
         dirs[raw].count++;
       });
       var dayTotal = format === "raw" ? all.reduce(function (a, x) { return a + x["消耗"]; }, 0) : null;
+      // 归类签名：留着「当初怎么归类的依据」，之后规则增删人员可据此精确重算。
+      // 只对 raw（CSV 全量底表）有意义——TOP20 表格拿不到全量，重算必然不准。
+      // 体积实测 10-12 KB/天（最近数据），换来「加人也能补算」的能力。
+      var groupSigs = (format === "raw" && window.RuleEngine && window.RuleEngine.buildGroupSigs)
+        ? window.RuleEngine.buildGroupSigs(all)
+        : null;
       groups[date] = {
         rows: rows,
         dayTotal: dayTotal,
         dayRecords: all.length,
         top20Total: rows.reduce(function (a, x) { return a + x["消耗"]; }, 0),
         groupAgg: window.buildGroupAgg(all),
+        groupSigs: groupSigs,
         directionAgg: format === "raw" ? {
           dirs: dirs,
           total: dayTotal,

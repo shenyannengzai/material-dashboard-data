@@ -111,6 +111,106 @@
     updateStatus(true);
     if (el.ruleCount) el.ruleCount.textContent = "已加载规则：" + rules.length + " 条";
     toast(message || (ok ? "已保存，本机所有看板立即生效" : "已保存，但重算失败，请刷新页面"));
+    // 规则已换，已存的分组结果可能和新规则不一致，把重算入口亮出来
+    markRecalcNeeded();
+  }
+
+  /* ---------------- 分组结果重算提示 ----------------
+   * 保存规则只改了「怎么归类」，不会动已经存下来的分组结果。
+   * 增删小组人员后必须重算一次，表上的数字才和新规则一致。
+   * 但重算要遍历全部日期并回推云端，不适合在保存时自动跑，所以做个入口等用户点。
+   */
+
+  /** 当前规则里的小组人员快照，用来判断「是不是真的改动了人员」 */
+  function groupRoster() {
+    var defs = (window.RuleEngine && window.RuleEngine.groupDef && window.RuleEngine.groupDef()) || [];
+    var list = [];
+    defs.forEach(function (g) {
+      list.push(g.leader.code.toLowerCase());
+      (g.editors || []).forEach(function (p) { list.push(String(p.code).toLowerCase()); });
+      (g.directors || []).forEach(function (p) { list.push(String(p.code).toLowerCase()); });
+    });
+    return list.sort().join(",");
+  }
+
+  /** 新增出来的那些代号（对比打开页面时的名单） */
+  function addedCodes() {
+    var before = {};
+    String(rosterAtLoad || "").split(",").forEach(function (c) { if (c) before[c] = 1; });
+    return groupRoster().split(",").filter(function (c) { return c && !before[c]; });
+  }
+
+  var rosterAtLoad = "";
+
+  /** 判断是否需要重算并提示；只有人员真的变了才亮按钮，避免频繁打扰 */
+  function markRecalcNeeded() {
+    if (!el.recalcBtn) return;
+    var now = groupRoster();
+    var changed = rosterAtLoad && now && now !== rosterAtLoad;
+    var can = window.GroupRecalc && window.GroupRecalc.canRecalc && window.GroupRecalc.canRecalc();
+    el.recalcBtn.hidden = !(changed && can);
+    if (!(changed && can)) return;
+
+    var info = window.GroupRecalc.scan();
+    // 新加进来的代号先照一下：覆盖比例过高的多半是渠道前缀/固定标签，不是人名。
+    // 这类词一旦进了规则，会把当天绝大多数消耗都算到一个人头上，必须提醒。
+    var risky = (window.GroupRecalc.suspiciousCodes && addedCodes().length)
+      ? window.GroupRecalc.suspiciousCodes(addedCodes(), 0.3) : [];
+    el.recalcBtn.textContent = risky.length
+      ? "重算分组结果（请先核对 " + risky.length + " 个可疑代号）"
+      : "重算分组结果（" + info.ready.length + " 天）";
+    el.recalcBtn.title = risky.length
+      ? risky.map(function (r) {
+          return r.code + " 覆盖当天 " + (r.share * 100).toFixed(1) + "% 消耗，可能不是人名";
+        }).join("；")
+      : "小组人员已变动，点这里用当前规则重算已存的 " + info.ready.length + " 天分组结果" +
+        (info.missing.length ? "；另有 " + info.missing.length + " 天是早期数据、没有归类签名，无法重算" : "");
+  }
+
+  function doRecalc() {
+    if (!window.GroupRecalc) { toast("重算模块未加载，请刷新页面", true); return; }
+    var info = window.GroupRecalc.scan();
+    if (!info.ready.length) { toast("没有可重算的日期（历史数据缺归类签名）", true); return; }
+
+    // 拦截明显不对的代号：让用户先确认，而不是算完才发现某个人拿走了 98%
+    var risky = window.GroupRecalc.suspiciousCodes
+      ? window.GroupRecalc.suspiciousCodes(addedCodes(), 0.3) : [];
+    if (risky.length) {
+      var lines = risky.map(function (r) {
+        return "· " + r.code + " —— 占当天 " + (r.share * 100).toFixed(1) + "% 的消耗";
+      }).join("\n");
+      var go = window.confirm(
+        "这些代号覆盖的消耗比例异常高，很可能不是人名（比如渠道前缀 xb、固定标签）：\n\n" +
+        lines + "\n\n继续重算会把绝大部分消耗算到它们头上。确认要继续吗？"
+      );
+      if (!go) { toast("已取消重算，请先在规则里核对这几个代号", true); return; }
+    }
+
+    el.recalcBtn.disabled = true;
+    var label = el.recalcBtn.textContent;
+    el.recalcBtn.textContent = "正在重算…";
+    // 让浏览器先把「正在重算」画出来，再跑同步计算
+    setTimeout(function () {
+      var res = window.GroupRecalc.run({
+        onProgress: function (done, total) {
+          el.recalcBtn.textContent = "重算中 " + done + "/" + total + "…";
+        }
+      });
+      el.recalcBtn.disabled = false;
+      el.recalcBtn.textContent = label;
+      el.recalcBtn.hidden = true;
+      rosterAtLoad = groupRoster();
+      var msg = "已重算 " + res.updated.length + " 天分组结果";
+      if (res.skipped.length) msg += "；" + res.skipped.length + " 天缺归类签名已跳过";
+      if (res.failed.length) msg += "；" + res.failed.length + " 天失败";
+      toast(msg, res.failed.length > 0);
+      status(msg, res.failed.length > 0);
+      if (el.ruleSyncHint) {
+        el.ruleSyncHint.textContent = res.skipped.length
+          ? "重算完成。早期 " + res.skipped.length + " 天没有归类签名，需重新导入底表才能按新规则算"
+          : "重算完成，本机与分享链接的数字已与新规则一致";
+      }
+    }, 30);
   }
 
   // ------------------------------------------------------------ 渲染
@@ -491,6 +591,7 @@
       btn.addEventListener("click", function () { el.publishModal.hidden = true; });
     });
     if (el.resetBtn) el.resetBtn.addEventListener("click", resetRules);
+    if (el.recalcBtn) el.recalcBtn.addEventListener("click", doRecalc);
 
     // 其他标签页改了规则（含「恢复发布版」）时，本页列表同步刷新。
     // 同标签页不会触发 storage 事件，所以不会和自己刚做的改动打架。
@@ -527,11 +628,15 @@
     el.publishResult = document.getElementById("publishResult");
     el.confirmPublishBtn = document.getElementById("confirmPublishBtn");
     el.resetBtn = document.getElementById("resetRulesBtn");
+    el.recalcBtn = document.getElementById("recalcGroupsBtn");
     el.toast = document.getElementById("toast");
 
     bind();
     try {
       await loadRules();
+      // 记录「打开页面时」的人员名单，之后只有真正增删了人员才提示重算，
+      // 否则改个方向关键词也弹「重算分组」会让人莫名其妙。
+      rosterAtLoad = groupRoster();
     } catch (e) {
       status("规则加载失败：" + (e && e.message || e), true);
       toast("规则加载失败：" + (e && e.message || e), true);

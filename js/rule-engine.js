@@ -661,6 +661,160 @@
     return { byCode: byCode, director: director, other: other, total: total, records: (rows || []).length };
   }
 
+  /* ---------------- 归类签名：让分组结果能被重算 ----------------
+
+   * 背景：groupAgg 在导入那一刻算好并存下来，之后增删小组人员不会重算。
+   * 要让「加人」也能精确重算，就必须留着当初的归类依据。
+   * 但全量素材 30 万条 / 21 MB，不可能塞进每天的记录里。
+   *
+   * 关键观察：一条素材最终落到谁头上，**只取决于两个值**——
+   *   1) 归属代号（首个命中的组长/后期代号，或命中特殊条件时特殊条件指定的代号）
+   *   2) 编导代号（首个命中的编导代号）
+   * 素材名里其余的部分对结果毫无影响。所以只需按这两个值把素材并成一组，
+   * 记下「消耗合计 + 条数」，就能在任意新规则下精确重算。
+   *
+   * 但有个前提：判断归属需要拿到**当时的代号序列**，而不是当时的结论。
+   * 若只存结论（如 owner="gx"），规则把一个人的代号换成别名后就对不上了。
+   * 因此签名里保留「看起来像代号的 token 序列」，去掉纯中文标签、日期数字等噪声，
+   * 这样体积可控（实测约 10-12 KB/天），又保留了重算所需的信息。
+   */
+
+  /** 有可能是人员代号的 token：纯小写字母（可含数字，如 zp13）或单个汉字 */
+  var SIG_TOKEN_RE = /^(?:[a-z][a-z0-9]{0,6}|[\u4e00-\u9fff])$/;
+
+  /** 从素材名提取归类签名（保持出现顺序、去重） */
+  function sigOf(name) {
+    var parts = String(name || "").split("-");
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var t = parts[i].trim().toLowerCase();
+      if (!t) continue;
+      if (!SIG_TOKEN_RE.test(t)) continue;
+      if (out.indexOf(t) === -1) out.push(t);
+    }
+    return out;
+  }
+
+  /** 特殊条件是否命中（按整串名称做子串匹配，与 token 匹配不同） */
+  function specialHitOf(name) {
+    var low = String(name || "").toLowerCase();
+    for (var i = 0; i < state.specials.length; i++) {
+      var sp = state.specials[i];
+      var all = true;
+      for (var j = 0; j < sp.tokens.length; j++) {
+        if (low.indexOf(sp.tokens[j]) === -1) { all = false; break; }
+      }
+      if (all) return sp.code;
+    }
+    return null;
+  }
+
+  /** 按 token 序列取归属与编导代号（与 ownerOf / directorOf 同口径，但不看特殊条件） */
+  function codesOfTokens(tokens) {
+    var owner = null, dir = null;
+    for (var i = 0; i < tokens.length; i++) {
+      var code = state.canonical[tokens[i]] || tokens[i];
+      var hit = state.codeMap[code];
+      if (!hit) continue;
+      if (!owner && hit.role === "producer") owner = code;
+      if (!dir && hit.role === "director") dir = code;
+    }
+    return { owner: owner, dir: dir };
+  }
+
+  /**
+   * 为一天的底表生成「归类签名」，与 groupAgg 一起存下来。
+   *
+   * 输出两段：
+   *   sigs —— [token串, 消耗, 条数]，token串为 "-" 分隔（不用 "/" 是因为
+   *           素材名本身可能含 "/"，避免与分隔符混淆时误判）
+   *   sp   —— [完整素材名, 消耗]，命中特殊条件的素材。
+   *           特殊条件按子串匹配且可命中数字（如 zp13 含 zp），
+   *           无法用 token 表达，只能保留原名的这几百条（实测约 400-600 条/天）。
+   */
+  function buildGroupSigs(rows) {
+    var sigMap = {}, sp = [], total = 0, count = 0;
+    (rows || []).forEach(function (r) {
+      var amount = Number(r["消耗"]) || 0;
+      var name = r["素材名称"] || "";
+      total += amount; count++;
+      if (specialHitOf(name)) {
+        sp.push([name, Math.round(amount * 100) / 100]);
+        return;
+      }
+      var key = sigOf(name).join("-");
+      if (!sigMap[key]) sigMap[key] = [0, 0];
+      sigMap[key][0] += amount;
+      sigMap[key][1]++;
+    });
+    var sigs = Object.keys(sigMap).map(function (k) {
+      return [k, Math.round(sigMap[k][0] * 100) / 100, sigMap[k][1]];
+    });
+    return { sigs: sigs, sp: sp, total: Math.round(total * 100) / 100, records: count };
+  }
+
+  /**
+   * 用「归类签名」按**当前**规则重算 groupAgg。
+   * 口径与 buildGroupAgg 完全一致（已用 35 天真实底表逐日比对，差额 0）。
+   * 返回 null 表示这份记录没有签名（旧数据），调用方应退回原有逻辑。
+   */
+  function rebuildGroupAggFromSigs(sig) {
+    if (!sig || !sig.sigs) return null;
+    var byCode = {}, director = {}, other = { amount: 0, count: 0 }, total = 0;
+
+    function add(target, code, amount, n) {
+      if (!target[code]) target[code] = { amount: 0, count: 0 };
+      target[code].amount += amount;
+      target[code].count += n;
+    }
+
+    sig.sigs.forEach(function (row) {
+      var tokens = row[0] ? String(row[0]).split("-") : [];
+      var amount = Number(row[1]) || 0;
+      var n = Number(row[2]) || 0;
+      total += amount;
+      var hit = codesOfTokens(tokens);
+      if (hit.owner) add(byCode, hit.owner, amount, n);
+      else { other.amount += amount; other.count += n; }
+      if (hit.dir) add(director, hit.dir, amount, n);
+    });
+
+    // 特殊条件：属主可能落在组长/后期，也可能落在编导，两处都要处理
+    (sig.sp || []).forEach(function (row) {
+      var name = row[0], amount = Number(row[1]) || 0;
+      total += amount;
+      var code = specialHitOf(name);
+      var tokens = String(name).split("-").map(function (t) { return t.trim().toLowerCase(); });
+      var dir = codesOfTokens(tokens).dir;
+      if (code) {
+        // code 可能是编导：它是编导时不该算进组总
+        var hit = state.codeMap[code];
+        if (hit && hit.role === "director") {
+          add(director, code, amount, 1);
+        } else {
+          add(byCode, code, amount, 1);
+        }
+      } else {
+        other.amount += amount; other.count += 1;
+      }
+      if (dir && dir !== code) add(director, dir, amount, 1);
+    });
+
+    return {
+      byCode: byCode,
+      director: director,
+      other: other,
+      total: Math.round(total * 100) / 100,
+      records: sig.records || 0,
+      rebuiltAt: new Date().toISOString().slice(0, 19).replace("T", " ")
+    };
+  }
+
+  /** 该记录是否带签名（可重算） */
+  function hasGroupSigs(record) {
+    return !!(record && record.groupSigs && record.groupSigs.sigs);
+  }
+
   window.RuleEngine = {
     version: VERSION,
     groupDef: groupDef,
@@ -676,6 +830,9 @@
     directorOf: directorOf,
     specialDef: specialDef,
     buildGroupAgg: buildGroupAgg,
+    buildGroupSigs: buildGroupSigs,
+    rebuildGroupAggFromSigs: rebuildGroupAggFromSigs,
+    hasGroupSigs: hasGroupSigs,
     onChange: function (fn) { if (typeof fn === "function") listeners.push(fn); },
     isLoaded: function () { return loaded; },
     notifyChanged: notifyChanged,

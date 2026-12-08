@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>汽水创意数据看板 · 取数逻辑修改器</title>
-  <link rel="stylesheet" href="css/style.css?v=44">
+  <link rel="stylesheet" href="css/style.css?v=45">
   <script src="js/access-gate.js?v=10"></script>
   <!-- 首屏防跳：在首次绘制前定好侧边栏展开状态（不依赖外部文件） -->
   <script>
@@ -170,6 +170,13 @@
             <span id="ruleStatus" class="sync-badge">正在加载云端规则…</span>
           </div>
           <div class="context-right">
+            <!-- 改过小组人员后才出现：点一下用当前规则重算已存的分组结果。
+                 不自动跑，是因为重算要遍历全部日期并回推云端，保存时立刻跑会卡；
+                 而且可能只是临时试试规则，没定下来不该动已存数据。 -->
+            <button id="recalcGroupsBtn" class="btn btn-warn" type="button" hidden
+                    title="用当前规则重新计算已存的分组结果（仅对带归类签名的日期生效）">
+              重算分组结果
+            </button>
             <button id="resetRulesBtn" class="btn btn-ghost" type="button" title="清掉本机改动，回到已发布的规则">
               恢复发布版
             </button>
@@ -288,7 +295,10 @@
   <script src="js/share.js?v=16"></script>
   <script src="js/auto-publish.js?v=13"></script>
   <script src="js/snapshot.js?v=8"></script>
-  <script src="js/rule-engine.js?v=9"></script>
-  <script src="js/data-rule-store.js?v=7"></script>
+  <script src="js/seed-data.js?v=11"></script>
+  <script src="js/store.js?v=17"></script>
+  <script src="js/rule-engine.js?v=10"></script>
+  <script src="js/group-recalc.js?v=1"></script>
+  <script src="js/data-rule-store.js?v=8"></script>
 </body>
 </html>
