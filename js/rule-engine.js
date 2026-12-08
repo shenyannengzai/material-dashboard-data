@@ -596,6 +596,22 @@
     });
   }
 
+  /**
+   * 「后期 · 特殊条件」：素材名需同时命中全部关键词才归属某代号。
+   * 例如 zp+槑 → gx。这层判断藏在 ownerOf() 内部，界面无从得知，
+   * 只能靠说明文字口头告知——一旦规则改了，文字就过期。
+   * 这里把它以只读形式暴露出去，让说明区能照着规则自动生成。
+   */
+  function specialDef() {
+    return (state.specials || []).map(function (sp) {
+      return {
+        tokens: (sp.tokens || []).slice(),
+        code: sp.code,
+        name: person(sp.code)
+      };
+    });
+  }
+
   function ownerOf(name) {
     var raw = String(name || "");
     var lower = raw.toLowerCase();
@@ -658,6 +674,7 @@
     isSingleDirection: isSingleDirection,
     ownerOf: ownerOf,
     directorOf: directorOf,
+    specialDef: specialDef,
     buildGroupAgg: buildGroupAgg,
     onChange: function (fn) { if (typeof fn === "function") listeners.push(fn); },
     isLoaded: function () { return loaded; },

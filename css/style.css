@@ -766,6 +766,20 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .source-row:last-child { border-bottom: 0; }
 .source-label { font-weight: 600; color: var(--text); }
 
+/* 「拆分规则」里由当前规则渲染出的成员代号。
+   人名与代号贴在一起读起来太长，给代号一个浅底小标签做视觉分隔；
+   用 inline-block 而不是 flex，长名单才能自然折行、不溢出卡片。 */
+.grp-rule-code {
+  display: inline-block;
+  margin: 2px 0;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #eef3fd;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* ---------- 页脚 ---------- */
 .footer {
   height: 52px;

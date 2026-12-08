@@ -208,10 +208,16 @@
   function aggregatePeriod(dateStr, grain) {
     var days = datesInPeriod(dateStr, grain);
     if (!days.length) return null;
-    // 只有「单日」才走原值直返；区间（按日 + 两端日期）同样需要聚合
+    // 只有「单日」才走原值直返；区间（按日 + 两端日期）同样需要聚合。
+    // 直返时也要换成分组表口径的 groupAgg：Store 里那份是按导入时的规则算的，
+    // 之后增删过小组人员就会把已删除的人漏在 byCode 里、总量对不上底表。
     if ((grain || GRAIN) === "day" && days.length === 1) {
       var one = window.Store.getData(days[0]);
-      return one ? { record: one, days: days } : null;
+      if (!one) return null;
+      var oneCopy = {};
+      for (var k in one) { if (Object.prototype.hasOwnProperty.call(one, k)) oneCopy[k] = one[k]; }
+      oneCopy.groupAgg = reclassifyGroupAgg(one.groupAgg);
+      return { record: oneCopy, days: days };
     }
 
     var total = 0, records = 0, top20 = 0;
@@ -231,7 +237,8 @@
 
       (rec.rows || []).forEach(function (r) { rows.push(r); });
 
-      var ga = rec.groupAgg;
+      // 同样要按当前规则重新归类，否则多天合并时也会漏掉已删除成员的消耗
+      var ga = reclassifyGroupAgg(rec.groupAgg);
       if (ga) {
         if (ga.byCode) mergeAmountMap(byCode, ga.byCode);
         if (ga.other) {
@@ -1044,6 +1051,153 @@
     return base + other / otherShareCount();
   }
 
+  /**
+   * 按**当前**规则重新归类一份 groupAgg，把「已不在规则里的人」的消耗移进 other。
+   *
+   * 为什么必须做这件事：
+   * groupAgg 是**导入底表那一刻**按当时规则算好、随记录一起存下来的
+   * （store.js 的 `groupAgg: window.buildGroupAgg(all)` 只在导入时跑一次）。
+   * 之后在「取数规则修改器」里增删小组人员，已存的分组结果不会重算——
+   * 于是被删掉的人（比如 zyb / pzt）仍然留在 byCode 里，而表格的列来自
+   * **当前**规则（activeGroups()），那一列不再出现，这部分消耗就从表面上"消失"了。
+   * 表现就是用户说的：单日总消耗和底表当日总消耗对不上。
+   *
+   * 归位口径与 buildGroupAgg 一致：认不出的进 other，再由各组按份均摊。
+   * 这里只搬 byCode 里那些"当前规则已不认识"的代号，不需要原始素材，
+   * 因为 byCode 本身就保存了每个代号（含已删除的人）的全部消耗。
+   */
+  function reclassifyGroupAgg(agg) {
+    if (!agg || !agg.byCode) return agg;
+
+    // 当前规则里所有有效的组长 / 后期 / 编导代号
+    var defs = activeGroups() || [];
+    var known = {};
+    defs.forEach(function (g) {
+      if (g.leader && g.leader.code) known[String(g.leader.code).toLowerCase()] = true;
+      (g.editors || []).forEach(function (p) {
+        if (p && p.code) known[String(p.code).toLowerCase()] = true;
+      });
+      (g.directors || []).forEach(function (p) {
+        if (p && p.code) known[String(p.code).toLowerCase()] = true;
+      });
+    });
+
+    var byCode = {}, other = {
+      amount: agg.other ? Number(agg.other.amount) || 0 : 0,
+      count: agg.other ? Number(agg.other.count) || 0 : 0
+    };
+    var moved = 0, movedCount = 0;
+
+    Object.keys(agg.byCode).forEach(function (c) {
+      var v = agg.byCode[c] || { amount: 0, count: 0 };
+      var amount = Number(v.amount) || 0;
+      var count = Number(v.count) || 0;
+      if (known[String(c).toLowerCase()]) {
+        byCode[c] = { amount: amount, count: count };
+      } else {
+        // 规则里已经没有这个人了：整笔转入 other，保持 total 不变
+        other.amount += amount;
+        other.count += count;
+        moved += amount;
+        movedCount += count;
+      }
+    });
+
+    // 没有需要搬的，直接返回原对象，避免每次都造新对象
+    if (!moved && !movedCount) return agg;
+
+    return {
+      byCode: byCode,
+      director: agg.director || {},
+      other: other,
+      total: agg.total,
+      records: agg.records,
+      // 供界面提示用：这次有多少消耗是从「已删除成员」并入其他的
+      reclassified: { amount: moved, count: movedCount }
+    };
+  }
+
+  /** 取某日的 groupAgg，并按当前规则重新归类（规则增删人员后总量才对得上） */
+  function groupAggOf(date) {
+    var rec = window.Store && window.Store.getData(date);
+    if (!rec || !rec.groupAgg) return null;
+    return reclassifyGroupAgg(rec.groupAgg);
+  }
+
+  /** 简单的 HTML 转义：人名/代号来自云端规则，避免把标签当结构渲染 */
+  function escHtml(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  /**
+   * 把「拆分规则」卡片的三个小组行按**当前规则**渲染出来。
+   *
+   * 原先这块是写死在 HTML 里的静态文案（一组成员、二组成员……）。
+   * 一旦在取数规则修改器里增删人员，页面上的名单还停在旧版本：
+   * 既误导看表的人，也让人怀疑「表里少了个人」是不是算错了。
+   * 名单的唯一真源是 RuleEngine.groupDef()，所以这里直接照着它输出。
+   *
+   * 编导单独标出来并注明「不计入组总」，与表格口径保持一致。
+   */
+  function renderGroupRules() {
+    var host = document.getElementById("grpRuleRows");
+    if (!host) return;
+
+    var defs = activeGroups() || [];
+    if (!defs.length) { host.innerHTML = ""; return; }
+
+    // 「特殊条件」：素材名需同时命中全部关键词才归属。原先这段说明写在 HTML 里，
+    // 规则一改就过期。这里从 RuleEngine 取，按目标代号归到对应小组名下。
+    var specials = [];
+    try {
+      specials = (window.RuleEngine && window.RuleEngine.specialDef && window.RuleEngine.specialDef()) || [];
+    } catch (e) { specials = []; }
+
+    var html = defs.map(function (g) {
+      function pill(p) {
+        return '<span class="grp-rule-code">' + escHtml(p.name) + "(" + escHtml(p.code) + ")</span>";
+      }
+      var editors = (g.editors || []).map(pill).join("、");
+      var directors = (g.directors || []).map(pill).join("、");
+      // 人数随规则变，用「等 N 人」让一眼能看出规模；
+      // 名单本身完整列出，不做省略，宁可换行也不藏信息。
+      var parts = [
+        "组长 " + pill(g.leader),
+        "后期 " + (editors || "—") +
+          ((g.editors || []).length ? "（" + g.editors.length + " 人）" : ""),
+        "编导 " + (directors || "—") +
+          ((g.directors || []).length ? "（" + g.directors.length + " 人，不计入组总）" : "")
+      ];
+
+      // 本组内被特殊条件指定的成员，单独列一句，免得看名单时对不上数。
+      // 同一个人可能对应多条条件（如 zp+槑、zp+顙 都归龚鑫），按代号合并成一句，
+      // 否则会出现「zp+槑 计入龚鑫、zp+顙 计入龚鑫」这种重复。
+      var byCode = {};
+      specials.forEach(function (sp) {
+        var code = String(sp.code).toLowerCase();
+        var owned = String(g.leader.code).toLowerCase() === code ||
+          (g.editors || []).some(function (p) { return String(p.code).toLowerCase() === code; });
+        if (!owned) return;
+        if (!byCode[code]) byCode[code] = { name: sp.name, code: sp.code, toks: [] };
+        byCode[code].toks.push(sp.tokens.join("+"));
+      });
+      var specialTxt = Object.keys(byCode).map(function (k) {
+        var it = byCode[k];
+        return escHtml(it.toks.join(" / ")) + " 计入 " + escHtml(it.name) + "(" + escHtml(it.code) + ")";
+      });
+      if (specialTxt.length) {
+        parts.push("素材名同时含 " + specialTxt.join("；") + "（即便未出现其代号）");
+      }
+
+      return '<div class="source-row"><span class="source-label">' + escHtml(g.name) +
+        "</span><span>" + parts.join("；") + "</span></div>";
+    }).join("");
+
+    host.innerHTML = html;
+  }
+
   function renderGroups() {
     var body = document.getElementById("groupBody");
     var title = document.getElementById("grpTitle");
@@ -1077,11 +1231,11 @@
     // 供「复制表格」判断表头文案，别让复制逻辑去猜顶部控件的粒度
     grpView = isDay ? "single" : (isRangeView ? "range" : "month");
 
-    // 逐日取数：区间与月都不再压成一行，用户要的是「每天多少 + 一共多少」
+    // 逐日取数：区间与月都不再压成一行，用户要的是「每天多少 + 一共多少」。
+    // groupAggOf() 会按**当前**规则重新归类——导入后增删过成员也不会漏算。
     var periodDays = datesInPeriod(anchor, grain);
     var rowsData = periodDays.map(function (d) {
-      var rec = window.Store.getData(d);
-      return { date: d, agg: rec && rec.groupAgg ? rec.groupAgg : null };
+      return { date: d, agg: groupAggOf(d) };
     }).filter(function (r) { return r.agg; });
 
     // 多天时表头才有「总计 / 日均」两行；单日那三行完全重复
@@ -1091,15 +1245,25 @@
       title.textContent = "分组数据 · " + (isDay ? "单日明细"
         : (isRangeView ? "区间逐日明细" : "月度逐日明细"));
     }
+    // 若规则改动过、有消耗被重新归入「其他」，明确告诉用户，
+    // 否则看到某个人不见了、数字又对得上，容易以为是数据错了。
+    var reMoved = 0;
+    rowsData.forEach(function (r) {
+      if (r.agg && r.agg.reclassified) reMoved += r.agg.reclassified.amount || 0;
+    });
+
     if (subtitle) {
       var shareNote = "小组小计 = 组长 + 后期 + 其他均摊（编导不计入）";
+      var movedNote = reMoved
+        ? "，另有 " + yuanLabel(reMoved) + " 来自已从规则移除的成员，已并入「其他」均摊"
+        : "";
       subtitle.textContent = isDay
         ? (rowsData.length
-            ? ("该日各成员消耗与小组小计 · " + shareNote)
+            ? ("该日各成员消耗与小组小计 · " + shareNote + movedNote)
             : ("该日暂无分组数据 · " + shareNote))
         : ((isRangeView ? "区间 " : "本月 ") + range.start + " ~ " + range.end +
            " · 逐日明细" + (showSummary ? "，表头名字下方为该列总计 / 日均" : "") +
-           " · 共 " + rowsData.length + " 天 · " + shareNote);
+           " · 共 " + rowsData.length + " 天 · " + shareNote + movedNote);
     }
 
     if (!rowsData.length) {
@@ -1291,6 +1455,8 @@
     dateSelect.removeAttribute("max");
     renderDirections();
     renderGroups();
+    // 暂无数据时也渲染一次：规则是独立于数据的，名单该显示还是要显示
+    renderGroupRules();
   }
 
   function render() {
@@ -1385,8 +1551,10 @@
       " 至 " + anchor + " 上传的素材在该日的消耗。";
 
     renderDirections(agg);
-    // 分组表有自己独立的日期状态，不跟随顶部的 agg
+    // 分组表跟随顶部那唯一的日期控件，不再有独立日期状态
     renderGroups();
+    // 「拆分规则」里的小组名单也要跟着当前规则走，否则增删人员后页面文案会过期
+    renderGroupRules();
   }
 
   /** 读取日期控件当前取值：区间放在 data-dp-range，单日即 value */

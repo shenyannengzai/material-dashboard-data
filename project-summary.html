@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>汽水创意数据看板 · 数据概览</title>
-  <link rel="stylesheet" href="css/style.css?v=51">
+  <link rel="stylesheet" href="css/style.css?v=52">
   <script src="js/access-gate.js?v=10"></script>
   <!-- 首屏防跳：在首次绘制前定好侧边栏展开状态（不依赖外部文件） -->
   <script>
@@ -286,11 +286,11 @@
             <div class="card">
               <div class="card-head"><div><h2>拆分规则</h2><p>按素材名称中的人员代号归属小组</p></div></div>
               <div class="card-body source-body">
-                <div class="source-row"><span class="source-label">一组</span><span>组长 龚鑫(gx)；后期 操基翔(cjx)、蔡照坤(czk)、吴卫衡(wwh)、马芩芩(mqq)、钱本科(qbk)；编导 周子竣(zzj)、桑金叶(sjy)。素材名含 zp+槑/顙 计入龚鑫。</span></div>
-                <div class="source-row"><span class="source-label">二组</span><span>组长 王亚锋(wyf)；后期 邹旭(zx)、金雯(JJW)、刘宇浪(Lazy/lyl)、杨学志(yay)、徐如懿(xry)、吴文菲(wwf)、潘泽腾(pzt)、周亚兵(zyb)；编导 李君茹(ljr)、王雨萌(wym)。素材名含 zp+珺/檬 计入王亚锋。</span></div>
-                <div class="source-row"><span class="source-label">三组</span><span>组长 唐能(tnt)；后期 刘文哲(lwz)、刘颖(liuy)、周顺洪(zsh)；编导 程笑妍(cxy)。</span></div>
+                <!-- 小组人员逐行由当前规则渲染（js/overview.js 的 renderGroupRules）。
+                     这里不再写死名单：规则里增删人员后，静态文案会与实际归属脱节。 -->
+                <div id="grpRuleRows"></div>
                 <div class="source-row"><span class="source-label">消耗归属</span><span>小组消耗 = 该组组长 + 后期代号的素材消耗 + 「其他」均摊份额；素材中同时出现后期与编导代号时按后期归属小组，编导消耗不计入组总。</span></div>
-                <div class="source-row"><span class="source-label">其他</span><span>素材名称中未命中上述任一代号的消耗归为「其他」。「其他」金额平均拆成三份，分别计入一组、二组、三组的小计；表格中「其他」列仍显示原始金额供核对，不再单独累加进合计。</span></div>
+                <div class="source-row"><span class="source-label">其他</span><span>素材名称中未命中上述任一代号的消耗归为「其他」（含已从规则移除的人员）。「其他」金额按小组数平均拆分，分别计入各组小计；表格中「其他」列仍显示原始金额供核对，不再单独累加进合计。</span></div>
                 <div class="source-row"><span class="source-label">取数范围</span><span>来自「每日 TOP20 追踪」所选日期的名单数据，随顶部日期切换同步刷新；代号匹配不区分大小写。</span></div>
               </div>
             </div>
@@ -312,7 +312,7 @@
   <script src="js/seed-data.js?v=11"></script>
   <script src="js/snapshot.js?v=8"></script>
   <script src="js/store.js?v=16"></script>
-  <script src="js/rule-engine.js?v=8"></script>
+  <script src="js/rule-engine.js?v=9"></script>
   <script src="js/direction-agg-store.js?v=3"></script>
   <script src="js/pie-chart.js?v=1"></script>
   <script src="js/table-copy.js?v=11"></script>
@@ -320,6 +320,6 @@
   <script src="js/share.js?v=16"></script>
   <script src="js/auto-publish.js?v=13"></script>
   <script src="js/date-picker.js?v=14"></script>
-  <script src="js/overview.js?v=37"></script>
+  <script src="js/overview.js?v=41"></script>
 </body>
 </html>
