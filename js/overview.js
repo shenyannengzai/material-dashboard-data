@@ -53,8 +53,27 @@
     }
   ];
 
-  /** 强制以「万」为单位展示金额 */
+  /** 强制以「万」为单位展示金额（KPI 卡片、涨跌归因等概览场景用） */
   function wan(n) { return "¥" + ((Number(n) || 0) / 10000).toFixed(2) + "万"; }
+
+  /**
+   * 分组表的金额格式：**按原表的元值显示，保留两位小数**，不加「万」。
+   *
+   * 分组数据是逐日明细，用户要拿它跟底表逐行核对、还要复制到 Excel 里算，
+   * 换成「万」之后原值就丢了精度也丢了可比性（比如 143774.79 会变成 14.38万，
+   * 差 5 块钱看不出来）。所以这里跟底表保持一致的口径。
+   */
+  function yuanCell(v) {
+    var n = Number(v);
+    if (!n) return "—";
+    // 千分位 + 两位小数，长数字读起来才不至于数错位数
+    return n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  /** 带 ¥ 的元值，用于「共 ¥X」这类描述性文案 */
+  function yuanLabel(v) {
+    return "¥" + yuanCell(v);
+  }
 
   function showToast(msg, isError) {
     if (!toastEl) return;
@@ -1144,23 +1163,23 @@
           copyRow.push(v);
           line.push('<td class="mx-cell' + (v ? "" : " mx-zero") +
             (m.role === "编导" ? " mx-director" : "") + '">' +
-            (v ? wan(v).replace("¥", "") : "—") + '</td>');
+            yuanCell(v) + '</td>');
         });
         // 小计含「其他」均摊份额
         var gt = groupTotalWithShare(agg, c.members);
         daySum += gt;
         copyRow.push(gt);
-        line.push('<td class="mx-subtotal">' + (gt ? wan(gt).replace("¥", "") : "—") + '</td>');
+        line.push('<td class="mx-subtotal">' + yuanCell(gt) + '</td>');
       });
 
       // 其他列只作展示与核对，不再计入 daySum（其金额已按份进入各小计）
       var otherAmt = agg.other ? Number(agg.other.amount) || 0 : 0;
       copyRow.push(otherAmt);
       line.push('<td class="mx-cell mx-other-col' + (otherAmt ? "" : " mx-zero") + '">' +
-        (otherAmt ? wan(otherAmt).replace("¥", "") : "—") + '</td>');
+        yuanCell(otherAmt) + '</td>');
 
       copyRow.push(daySum);
-      line.push('<td class="mx-total">' + wan(daySum).replace("¥", "") + '</td>');
+      line.push('<td class="mx-total">' + yuanCell(daySum) + '</td>');
       line.push('</tr>');
 
       matrixData.push({ cells: copyRow });
@@ -1179,7 +1198,7 @@
     });
     var grand = sumIdx[sumIdx.length - 1] || 0;
     var sumTds = sumIdx.map(function (v) {
-      return '<td class="mx-footer-cell">' + (v ? wan(v).replace("¥", "") : "—") + '</td>';
+      return '<td class="mx-footer-cell">' + yuanCell(v) + '</td>';
     }).join('');
 
     // 汇总行也登记一份，复制到表格时「每天一行 + 末行合计」结构完整
@@ -1193,23 +1212,24 @@
       : '';
 
     body.innerHTML =
-      '<div class="table-wrap mx-wrap"><table class="data-table mx-table">' +
+      '<div class="table-wrap mx-wrap"><table class="data-table mx-table mx-compact">' +
         '<thead>' + head1 + head2 + '</thead>' +
         '<tbody>' + bodyRows + '</tbody>' +
         footHtml +
       '</table></div>' +
       '<div class="source-body" style="border-top:1px solid var(--border)">' +
         '<div class="source-row"><span class="source-label">口径说明</span><span>' +
-          '单元格为「万」单位消耗，取自每日底表全量素材（非仅 TOP20）；' +
+          '单元格为消耗金额原值（元，两位小数），与底表口径一致、不做「万」换算；' +
+          '取自每日底表全量素材（非仅 TOP20）；' +
           '「小计」= 该组组长 + 后期消耗 + 「其他」均摊份额（其他 ÷ 小组数），编导列单独展示、不计入小计；' +
           '「其他」列展示未命中任何组长/后期代号的原始消耗，仅作核对，已按份计入各小计，不再单独累加；' +
           '每行「当日合计」= 三个小计之和；末行「合计」= 各日相加</span></div>' +
         '<div class="source-row"><span class="source-label">数据范围</span><span>' +
           (isDay
-            ? (rowsData.length + ' 天 · 共 ' + wan(grand))
+            ? (rowsData.length + ' 天 · 共 ' + yuanLabel(grand))
             : ((isRangeView ? '区间 ' : ('本' + GRAIN_LABEL[grain] + ' ')) +
                range.start + ' ~ ' + range.end +
-               ' · 含 ' + rowsData.length + ' 个有数据日 · 共 ' + wan(grand))) +
+               ' · 含 ' + rowsData.length + ' 个有数据日 · 共 ' + yuanLabel(grand))) +
           '</span></div>' +
       '</div>';
   }

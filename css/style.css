@@ -1501,6 +1501,16 @@ table.mx-table {
 /* 空值（该成员当日无消耗） */
 .mx-table td.mx-zero { color: #c3cbd9; }
 
+/* ---------- 紧凑模式：金额按元值显示后列更宽，需要压一压 ----------
+ * 分组表的单元格从「14.38万」变成「143,774.79」，每列多出两三个字符；
+ * 30 列累加下来整表会宽出好几百像素。这里只收紧 padding 与字号，
+ * 不改列序和层级，保证一眼能扫到更多列。 */
+.mx-table.mx-compact thead th,
+.mx-table.mx-compact tbody td,
+.mx-table.mx-compact tfoot td { padding: 8px 8px; }
+.mx-table.mx-compact { font-size: 11.5px; }
+.mx-table.mx-compact .mx-date { padding-right: 10px; }
+
 /* ---------- 合计行 ---------- */
 .mx-table tfoot td {
   position: sticky;
