@@ -152,17 +152,17 @@
     if (!(changed && can)) return;
 
     var info = window.GroupRecalc.scan();
-    // 新加进来的代号先照一下：覆盖比例过高的多半是渠道前缀/固定标签，不是人名。
-    // 这类词一旦进了规则，会把当天绝大多数消耗都算到一个人头上，必须提醒。
+    // 新加进来的代号照一下形态：几乎每条素材都有、且恒定在同一位置的，
+    // 多半是代理/渠道前缀或固定字段（如 xb、剪辑制作），不是人名。
+    // 注意这跟归属逻辑无关——规则里没有的词本来就会被忽略、自动归「其他」，
+    // 这里只是提醒「真的打算把它当人名吗」。
     var risky = (window.GroupRecalc.suspiciousCodes && addedCodes().length)
-      ? window.GroupRecalc.suspiciousCodes(addedCodes(), 0.3) : [];
+      ? window.GroupRecalc.suspiciousCodes(addedCodes()) : [];
     el.recalcBtn.textContent = risky.length
-      ? "重算分组结果（请先核对 " + risky.length + " 个可疑代号）"
+      ? "重算分组结果（新增的 " + risky.length + " 个代号不像人名）"
       : "重算分组结果（" + info.ready.length + " 天）";
     el.recalcBtn.title = risky.length
-      ? risky.map(function (r) {
-          return r.code + " 覆盖当天 " + (r.share * 100).toFixed(1) + "% 消耗，可能不是人名";
-        }).join("；")
+      ? risky.map(function (r) { return r.code + " —— " + r.reason; }).join("；")
       : "小组人员已变动，点这里用当前规则重算已存的 " + info.ready.length + " 天分组结果" +
         (info.missing.length ? "；另有 " + info.missing.length + " 天是早期数据、没有归类签名，无法重算" : "");
   }
@@ -172,16 +172,18 @@
     var info = window.GroupRecalc.scan();
     if (!info.ready.length) { toast("没有可重算的日期（历史数据缺归类签名）", true); return; }
 
-    // 拦截明显不对的代号：让用户先确认，而不是算完才发现某个人拿走了 98%
+    // 拦住「把结构性前缀当人名」这种情况：一旦进了规则，它会把当天绝大部分消耗算到一个人头上
     var risky = window.GroupRecalc.suspiciousCodes
-      ? window.GroupRecalc.suspiciousCodes(addedCodes(), 0.3) : [];
+      ? window.GroupRecalc.suspiciousCodes(addedCodes()) : [];
     if (risky.length) {
       var lines = risky.map(function (r) {
-        return "· " + r.code + " —— 占当天 " + (r.share * 100).toFixed(1) + "% 的消耗";
+        return "· " + r.code + " —— " + r.reason +
+          "（出现在 " + (r.rowShare * 100).toFixed(0) + "% 的素材里）";
       }).join("\n");
       var go = window.confirm(
-        "这些代号覆盖的消耗比例异常高，很可能不是人名（比如渠道前缀 xb、固定标签）：\n\n" +
-        lines + "\n\n继续重算会把绝大部分消耗算到它们头上。确认要继续吗？"
+        "你在规则里新加了这些代号，但它们看起来不像人名：\n\n" + lines +
+        "\n\n如果是代理/渠道前缀或固定字段，建议先从规则里删掉再重算——" +
+        "否则它们会把整个团队的量都算到自己头上。\n\n确定按当前规则继续重算吗？"
       );
       if (!go) { toast("已取消重算，请先在规则里核对这几个代号", true); return; }
     }

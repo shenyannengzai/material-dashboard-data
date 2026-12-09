@@ -39,10 +39,10 @@
   /**
    * 某个代号在最近一天里覆盖了多少比例的消耗。
    *
-   * 为什么需要这个：代号和人名在系统里长得一模一样。
-   * 「xb」是渠道前缀、「剪辑制作」是固定标签，可在匹配逻辑里它们和真人代号「tqx」没有区别——
-   * 一旦误把前缀当人名加进规则，它会一次性抢走当天绝大部分消耗（实测 xb 会吞掉 98%）。
-   * 重算本身是精确的，但错的是输入，所以加之前先照一下这个比例。
+   * 说明：这个比例单独看**不能**判断好坏。`xb`（代理星邦，客户要求的素材前缀）
+   * 覆盖 99.8%，但它从没进过规则，也永远不该进——规则里没有它，
+   * 「先检索规则内的人名、不含就归其他」这套逻辑会自动把这类素材正确放好。
+   * 真正要防的是另一回事：**把这种结构性前缀误加进规则**。判断见 suspiciousCodes。
    */
   function shareOfCode(code) {
     var c = String(code || "").toLowerCase();
@@ -62,18 +62,73 @@
     return all > 0 ? hit / all : 0;
   }
 
+  /** 样本里该 token 的形态：出现在几条里、在哪些位置、是否恒在首位 */
+  function shapeOfCode(code) {
+    var c = String(code || "").toLowerCase();
+    var dates = scan().ready;
+    if (!c || !dates.length) return null;
+    var rec = window.Store.getData(dates[0]);
+    var sig = rec && rec.groupSigs;
+    if (!sig || !sig.sigs) return null;
+
+    var rowsHit = 0, rowsAll = 0, posCount = {}, firstPos = 0, amtHit = 0, amtAll = 0;
+    sig.sigs.forEach(function (row) {
+      var tokens = String(row[0]).split("-");
+      var amt = Number(row[1]) || 0;
+      rowsAll++; amtAll += amt;
+      var at = tokens.indexOf(c);
+      if (at === -1) return;
+      rowsHit++; amtHit += amt;
+      posCount[at] = (posCount[at] || 0) + 1;
+      if (at === 0) firstPos++;
+    });
+    if (!rowsHit) return null;
+    var positions = Object.keys(posCount).map(Number);
+    return {
+      code: c,
+      rowsHit: rowsHit,
+      rowsAll: rowsAll,
+      rowShare: rowsHit / rowsAll,       // 出现在多少比例的素材里
+      amountShare: amtAll ? amtHit / amtAll : 0,
+      posCount: posCount,
+      distinctPos: positions.length,
+      alwaysFirst: firstPos === rowsHit, // 是否恒在素材名首位
+      firstShare: firstPos / rowsHit
+    };
+  }
+
   /**
-   * 重算前照一下：覆盖比例过高的代号大概率不是「人」，而是渠道前缀/固定标签。
-   * 返回可疑清单，交由界面提醒用户确认。
+   * 判断一个「准备加进规则」的代号是不是真的像人名。
+   *
+   * 为什么这么判：`xb`（代理前缀）、`剪辑制作`（固定字段）这类词有个共同特征——
+   * **恒定出现在同一位置、几乎每条素材都有**。它们对归属没有区分度，
+   * 加进规则只会让某个人凭空拿走整个团队的量（xb 会吞掉 99.99%）。
+   *
+   * 反过来，真人代号（tqx、yao、win、cyan）的覆盖比例都很低（0.1%~1.3%），
+   * 位置也浮动。所以只看「占比高」会误伤正常的词，必须结合「位置是否恒定」。
+   *
+   * 注意这不是安全机制，只是提醒：规则里没有的代号本来就不会被认领，
+   * 用户手动加进去是主动行为，我们只负责在入口把明显的结构性前缀标出来。
    */
-  function suspiciousCodes(codes, threshold) {
-    var lim = threshold == null ? 0.3 : threshold;
+  function suspiciousCodes(codes) {
     var out = [];
     (codes || []).forEach(function (code) {
-      var share = shareOfCode(code);
-      if (share >= lim) out.push({ code: code, share: share });
+      var sh = shapeOfCode(code);
+      if (!sh) return;
+      // 覆盖超过七成素材、且恒在首位（或位置种类极少）→ 结构性前缀，不是人名
+      var structural = sh.rowShare >= 0.7 && (sh.alwaysFirst || sh.distinctPos <= 2);
+      if (structural) {
+        out.push({
+          code: code,
+          share: sh.amountShare,
+          rowShare: sh.rowShare,
+          reason: sh.alwaysFirst
+            ? "几乎每条素材都以它开头，像是代理/渠道前缀"
+            : "几乎每条素材都有它，像是固定字段"
+        });
+      }
     });
-    return out.sort(function (a, b) { return b.share - a.share; });
+    return out.sort(function (a, b) { return b.rowShare - a.rowShare; });
   }
 
   /**
@@ -129,6 +184,7 @@
     canRecalc: canRecalc,
     run: run,
     shareOfCode: shareOfCode,
+    shapeOfCode: shapeOfCode,
     suspiciousCodes: suspiciousCodes
   };
 })();
