@@ -5,7 +5,10 @@
  *   - 小组/成员：从「小组/后期/编导/特殊条件」规则生成 GROUP_DEF 与人员代号映射
  *   - 分组聚合：按上面的口径把底表素材拆到各成员/小组
  *
- * 规则从云端读取；读取失败时回退到内置快照，保证看板始终可用。
+ * 规则只从 data/rules.json 静态快照读取（LOCAL_MODE = true）。
+ * 云端已于 2026-12-09 停用（欠费 402），下方 CONFIG 里的 endpoint / key 只是历史残留，
+ * 任何 walk 都不会真的去请求它。将来若要恢复云端，删掉 snapshot 分支并把
+ * LOCAL_MODE 改回 false 即可。
  */
 (function () {
   var CONFIG = {
