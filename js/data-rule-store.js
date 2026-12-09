@@ -152,6 +152,8 @@
     if (!(changed && can)) return;
 
     var info = window.GroupRecalc.scan();
+    var lm = latestMonth(info.ready);
+    var inMonth = info.ready.filter(function (d) { return monthOf(d) === lm; }).length;
     // 新加进来的代号照一下形态：几乎每条素材都有、且恒定在同一位置的，
     // 多半是代理/渠道前缀或固定字段（如 xb、剪辑制作），不是人名。
     // 注意这跟归属逻辑无关——规则里没有的词本来就会被忽略、自动归「其他」，
@@ -160,11 +162,112 @@
       ? window.GroupRecalc.suspiciousCodes(addedCodes()) : [];
     el.recalcBtn.textContent = risky.length
       ? "重算分组结果（新增的 " + risky.length + " 个代号不像人名）"
-      : "重算分组结果（" + info.ready.length + " 天）";
+      : (inMonth && inMonth !== info.ready.length
+          ? "重算分组结果（本月 " + inMonth + " 天 / 全部 " + info.ready.length + " 天）"
+          : "重算分组结果（" + info.ready.length + " 天）");
     el.recalcBtn.title = risky.length
       ? risky.map(function (r) { return r.code + " —— " + r.reason; }).join("；")
-      : "小组人员已变动，点这里用当前规则重算已存的 " + info.ready.length + " 天分组结果" +
+      : "小组人员已变动，点这里用当前规则重算分组结果（可选只算本月或全部）" +
         (info.missing.length ? "；另有 " + info.missing.length + " 天是早期数据、没有归类签名，无法重算" : "");
+  }
+
+  /**
+   * 把日期按自然月分组，用于「重算本月 / 重算全部」。
+   * 月份取数据里**最新**的那一天所属的月，而不是系统当前月——
+   * 节假日补数、跨月回看时，系统月和数据月常常不一致，
+   * 用系统月会出现「本月 0 天」这种让人困惑的结果。
+   */
+  function monthOf(date) {
+    return String(date || "").slice(0, 7);
+  }
+
+  function latestMonth(dates) {
+    var best = "";
+    (dates || []).forEach(function (d) {
+      var m = monthOf(d);
+      if (m > best) best = m;
+    });
+    return best;
+  }
+
+  /**
+   * 选择重算范围。返回 Promise，resolve 为 {dates,label} 或 null（取消）。
+   *
+   * 为什么要给这个选项（2026-12-09 用户要求）：
+   * 改规则通常只关心「当前这几天的数字对不对」，重算全部会连带改写更早的历史——
+   * 那些天可能已经对外报过数，不该被顺手改掉。默认落在「本月」，想改历史得主动选。
+   *
+   * 为什么用弹窗而不是 confirm：confirm 只有两个按钮，表达不了
+   * 「本月 / 全部 / 取消」三选一；连问两次 confirm 更容易让人误点。
+   */
+  function pickScope(ready) {
+    var lm = latestMonth(ready);
+    var inMonth = ready.filter(function (d) { return monthOf(d) === lm; });
+    var other = ready.length - inMonth.length;
+
+    // 只有一个月、没有历史可改时不必多问一句
+    if (!other) {
+      return Promise.resolve(inMonth.length
+        ? { dates: inMonth, label: "全部 " + inMonth.length + " 天" } : null);
+    }
+
+    var modal = document.getElementById("recalcScopeModal");
+    var bMonth = document.getElementById("scopeMonthBtn");
+    var bAll = document.getElementById("scopeAllBtn");
+    var dMonth = document.getElementById("scopeMonthDesc");
+    var dAll = document.getElementById("scopeAllDesc");
+    var warn = document.getElementById("scopeWarn");
+    if (!modal || !bMonth || !bAll) {
+      // 页面没带这个弹窗（老版本 HTML）：退回 confirm，功能不能因此失效
+      var yes = window.confirm(
+        "重算本月 " + inMonth.length + " 天？\n\n点「确定」只算本月（" + lm + "），" +
+        "点「取消」重算全部 " + ready.length + " 天（含更早 " + other + " 天历史）。");
+      return Promise.resolve(yes
+        ? { dates: inMonth, label: "本月 " + inMonth.length + " 天" }
+        : { dates: ready, label: "全部 " + ready.length + " 天" });
+    }
+
+    if (dMonth) {
+      dMonth.textContent = lm + " 的 " + inMonth.length + " 天。" +
+        (other ? "更早的 " + other + " 天历史保持不动。" : "");
+    }
+    if (dAll) {
+      dAll.textContent = "共 " + ready.length + " 天，含 " + lm + " 之前的 " + other + " 天历史。";
+    }
+    if (warn) {
+      warn.textContent = "重算全部会改写更早 " + other +
+        " 天的分组数字。如果这些天已经对外报过数，请先确认可以改。";
+      warn.hidden = false;
+    }
+
+    return new Promise(function (resolve) {
+      var done = false;
+      function finish(val) {
+        if (done) return;
+        done = true;
+        modal.hidden = true;
+        document.removeEventListener("keydown", onKey);
+        modal.querySelectorAll("[data-close-scope-modal]").forEach(function (b) {
+          b.removeEventListener("click", onCancel);
+        });
+        bMonth.removeEventListener("click", onMonth);
+        bAll.removeEventListener("click", onAll);
+        resolve(val);
+      }
+      function onMonth() { finish({ dates: inMonth, label: "本月 " + inMonth.length + " 天" }); }
+      function onAll() { finish({ dates: ready, label: "全部 " + ready.length + " 天" }); }
+      function onCancel() { finish(null); }
+      function onKey(e) { if (e.key === "Escape") finish(null); }
+
+      bMonth.addEventListener("click", onMonth);
+      bAll.addEventListener("click", onAll);
+      modal.querySelectorAll("[data-close-scope-modal]").forEach(function (b) {
+        b.addEventListener("click", onCancel);
+      });
+      document.addEventListener("keydown", onKey);
+      modal.hidden = false;
+      bMonth.focus();
+    });
   }
 
   function doRecalc() {
@@ -172,7 +275,8 @@
     var info = window.GroupRecalc.scan();
     if (!info.ready.length) { toast("没有可重算的日期（历史数据缺归类签名）", true); return; }
 
-    // 拦住「把结构性前缀当人名」这种情况：一旦进了规则，它会把当天绝大部分消耗算到一个人头上
+    // 风险代号先问：如果新加的代号根本不像人名，那这次重算本身就该被劝住，
+    // 不该先让用户挑「本月还是全部」——挑得越全，错的量越大。
     var risky = window.GroupRecalc.suspiciousCodes
       ? window.GroupRecalc.suspiciousCodes(addedCodes()) : [];
     if (risky.length) {
@@ -188,31 +292,55 @@
       if (!go) { toast("已取消重算，请先在规则里核对这几个代号", true); return; }
     }
 
-    el.recalcBtn.disabled = true;
-    var label = el.recalcBtn.textContent;
-    el.recalcBtn.textContent = "正在重算…";
-    // 让浏览器先把「正在重算」画出来，再跑同步计算
-    setTimeout(function () {
-      var res = window.GroupRecalc.run({
-        onProgress: function (done, total) {
-          el.recalcBtn.textContent = "重算中 " + done + "/" + total + "…";
-        }
-      });
-      el.recalcBtn.disabled = false;
-      el.recalcBtn.textContent = label;
-      el.recalcBtn.hidden = true;
-      rosterAtLoad = groupRoster();
-      var msg = "已重算 " + res.updated.length + " 天分组结果";
-      if (res.skipped.length) msg += "；" + res.skipped.length + " 天缺归类签名已跳过";
-      if (res.failed.length) msg += "；" + res.failed.length + " 天失败";
-      toast(msg, res.failed.length > 0);
-      status(msg, res.failed.length > 0);
-      if (el.ruleSyncHint) {
-        el.ruleSyncHint.textContent = res.skipped.length
-          ? "重算完成。早期 " + res.skipped.length + " 天没有归类签名，需重新导入底表才能按新规则算"
-          : "重算完成，本机与分享链接的数字已与新规则一致";
+    // 风险排除后再问范围
+    pickScope(info.ready).then(function (scope) {
+      if (!scope) {
+        toast("已取消重算。规则已保存，需要时再点「重算分组结果」", true);
+        return;
       }
-    }, 30);
+
+      el.recalcBtn.disabled = true;
+      var label = el.recalcBtn.textContent;
+      el.recalcBtn.textContent = "正在重算…";
+      // 让浏览器先把「正在重算」画出来，再跑同步计算
+      setTimeout(function () {
+        var res = window.GroupRecalc.run({
+          dates: scope.dates,
+          onProgress: function (done, total) {
+            el.recalcBtn.textContent = "重算中 " + done + "/" + total + "…";
+          }
+        });
+        el.recalcBtn.disabled = false;
+        el.recalcBtn.textContent = label;
+        // 只在「全部算完」时才认为名单已对齐；只算本月的话，历史那部分仍未重算，
+        // 保持按钮可点，避免用户以为已经全部生效。
+        var untouched = info.ready.length - res.updated.length;
+        if (!untouched) {
+          rosterAtLoad = groupRoster();
+          el.recalcBtn.hidden = true;
+        } else {
+          markRecalcNeeded();
+        }
+
+        var msg = "已重算" + scope.label + "分组结果";
+        if (untouched > 0) msg += "；另有 " + untouched + " 天未重算";
+        if (res.skipped.length) msg += "；" + res.skipped.length + " 天缺归类签名已跳过";
+        if (res.failed.length) msg += "；" + res.failed.length + " 天失败";
+        toast(msg, res.failed.length > 0);
+        status(msg, res.failed.length > 0);
+        if (el.ruleSyncHint) {
+          if (untouched > 0) {
+            el.ruleSyncHint.textContent = "已重算" + scope.label + "；更早的 " + untouched +
+              " 天仍按旧规则，需要时再点一次重算";
+          } else if (res.skipped.length) {
+            el.ruleSyncHint.textContent = "重算完成。早期 " + res.skipped.length +
+              " 天没有归类签名，需重新导入底表才能按新规则算";
+          } else {
+            el.ruleSyncHint.textContent = "重算完成，本机与分享链接的数字已与新规则一致";
+          }
+        }
+      }, 30);
+    });
   }
 
   // ------------------------------------------------------------ 渲染
@@ -606,6 +734,37 @@
     } catch (e) { /* 忽略 */ }
   }
 
+  /**
+   * 把站点数据快照灌进 Store。
+   *
+   * 为什么本页需要（2026-12-09 补）：
+   * 本页原来不加载 cloud.js，而「拉快照 → 写 Store」这段逻辑只存在于 cloud.js，
+   * 于是本页 Store 里永远只有 seed-data 那 1 天。表现就是：重算按钮明明该能点，
+   * 点下去却提示「没有可重算的日期」——因为 scan() 遍历的是 Store，Store 是空的。
+   * 这里直接读快照补上，不引入 cloud.js（本页不需要云端同步，只读就够）。
+   *
+   * 只在 Store 天数明显偏少时才动手，避免覆盖用户在别的页面刚导入的数据。
+   */
+  async function hydrateStore() {
+    if (!window.Snapshot || !window.Store) return 0;
+    var before = Object.keys(window.Store.getAll()).length;
+    if (before > 3) return before;
+    try {
+      var daily = await window.Snapshot.loadDaily();
+      if (!daily || !Object.keys(daily).length) return before;
+      var merged = {};
+      Object.keys(daily).forEach(function (d) { merged[d] = daily[d]; });
+      // 保留已有（可能是刚导入的）记录，快照只补齐缺的
+      Object.keys(window.Store.getAll()).forEach(function (d) {
+        if (!merged[d]) merged[d] = window.Store.getAll()[d];
+      });
+      window.Store.replaceAll(merged);
+      return Object.keys(merged).length;
+    } catch (e) {
+      return before;
+    }
+  }
+
   async function init() {
     el.ruleStatus = document.getElementById("ruleStatus");
     el.ruleCount = document.getElementById("ruleCount");
@@ -643,6 +802,8 @@
       status("规则加载失败：" + (e && e.message || e), true);
       toast("规则加载失败：" + (e && e.message || e), true);
     }
+    // 规则就绪后再灌数据：重算靠的是 Store 里的 groupSigs，没有数据就无从重算
+    await hydrateStore();
   }
 
   if (document.readyState === "loading") {

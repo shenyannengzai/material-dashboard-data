@@ -818,6 +818,31 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .icon-btn:hover { background: var(--surface-soft); color: var(--text); }
 
 .modal-body { padding: 22px 26px; overflow-y: auto; }
+
+/* ---------- 重算范围选择（规则改完后「本月 / 全部」） ---------- */
+.recalc-scope-opts { display: flex; flex-direction: column; gap: 10px; }
+.recalc-scope-opt {
+  display: flex; flex-direction: column; gap: 5px; align-items: flex-start;
+  width: 100%; text-align: left;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.recalc-scope-opt:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: var(--shadow-sm);
+}
+.recalc-scope-opt:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.recalc-scope-name { font-size: 14px; font-weight: 650; color: var(--text); }
+.recalc-scope-desc { font-size: 12px; color: var(--muted); line-height: 1.55; }
+.recalc-scope-opt:hover .recalc-scope-desc { color: var(--text-soft); }
+
 .form-row { margin-bottom: 18px; }
 .threshold-row { display: flex; gap: 14px; align-items: flex-end; margin-bottom: 18px; }
 .threshold-row .field { flex: 1; }

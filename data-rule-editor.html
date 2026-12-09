@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>汽水创意数据看板 · 取数逻辑修改器</title>
-  <link rel="stylesheet" href="css/style.css?v=45">
+  <link rel="stylesheet" href="css/style.css?v=46">
   <script src="js/access-gate.js?v=10"></script>
   <!-- 首屏防跳：在首次绘制前定好侧边栏展开状态（不依赖外部文件） -->
   <script>
@@ -288,6 +288,40 @@
     </div>
   </div>
 
+  <!-- 重算范围弹窗：改完规则后选「只算本月」还是「连历史一起算」 -->
+  <div id="recalcScopeModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close-scope-modal></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="recalcScopeTitle">
+      <div class="modal-header">
+        <div>
+          <h2 id="recalcScopeTitle">重算哪些日期？</h2>
+          <p>规则已保存。已存的分组结果仍是按<b>旧规则</b>算的，重算一次才会与新规则一致</p>
+        </div>
+        <button class="icon-btn" type="button" data-close-scope-modal aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="recalc-scope-opts">
+          <button id="scopeMonthBtn" class="recalc-scope-opt" type="button">
+            <span class="recalc-scope-name">只重算本月</span>
+            <span id="scopeMonthDesc" class="recalc-scope-desc"></span>
+          </button>
+          <button id="scopeAllBtn" class="recalc-scope-opt" type="button">
+            <span class="recalc-scope-name">重算全部</span>
+            <span id="scopeAllDesc" class="recalc-scope-desc"></span>
+          </button>
+        </div>
+        <p id="scopeWarn" class="share-note" style="margin-top:12px" hidden></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" type="button" data-close-scope-modal>取消</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast" hidden></div>
 
   <script src="vendor/workbuddy-cloud-sdk.js"></script>
@@ -299,6 +333,6 @@
   <script src="js/store.js?v=17"></script>
   <script src="js/rule-engine.js?v=11"></script>
   <script src="js/group-recalc.js?v=2"></script>
-  <script src="js/data-rule-store.js?v=9"></script>
+  <script src="js/data-rule-store.js?v=11"></script>
 </body>
 </html>
