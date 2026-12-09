@@ -743,26 +743,37 @@
    * 点下去却提示「没有可重算的日期」——因为 scan() 遍历的是 Store，Store 是空的。
    * 这里直接读快照补上，不引入 cloud.js（本页不需要云端同步，只读就够）。
    *
-   * 只在 Store 天数明显偏少时才动手，避免覆盖用户在别的页面刚导入的数据。
+   * 为什么要重试：快照链路要先取 meta.json 才能定位 snap.js 版本，
+   * GitHub Pages 冷启动时首个请求常要 1~9 秒（边缘未预热）；补签后 snap.js
+   * 也从 948 KB 涨到 1.28 MB，一次不中就直接放弃的话，用户打开页面还是空 Store。
+   * 所以这里自己退避重试，而不是依赖 Snapshot 内部那一次。
    */
   async function hydrateStore() {
     if (!window.Snapshot || !window.Store) return 0;
     var before = Object.keys(window.Store.getAll()).length;
     if (before > 3) return before;
-    try {
-      var daily = await window.Snapshot.loadDaily();
-      if (!daily || !Object.keys(daily).length) return before;
-      var merged = {};
-      Object.keys(daily).forEach(function (d) { merged[d] = daily[d]; });
-      // 保留已有（可能是刚导入的）记录，快照只补齐缺的
-      Object.keys(window.Store.getAll()).forEach(function (d) {
-        if (!merged[d]) merged[d] = window.Store.getAll()[d];
-      });
-      window.Store.replaceAll(merged);
-      return Object.keys(merged).length;
-    } catch (e) {
-      return before;
+
+    var daily = null;
+    for (var attempt = 0; attempt < 4 && !daily; attempt++) {
+      try {
+        var got = await window.Snapshot.loadDaily();
+        if (got && Object.keys(got).length) { daily = got; break; }
+      } catch (e) { /* 继续重试 */ }
+      if (attempt < 3) {
+        await new Promise(function (r) { setTimeout(r, 400 * (attempt + 1)); });
+      }
     }
+    if (!daily) return before;
+
+    var merged = {};
+    Object.keys(daily).forEach(function (d) { merged[d] = daily[d]; });
+    // 保留已有（可能是刚导入的）记录，快照只补齐缺的
+    var existing = window.Store.getAll();
+    Object.keys(existing).forEach(function (d) {
+      if (!merged[d]) merged[d] = existing[d];
+    });
+    window.Store.replaceAll(merged);
+    return Object.keys(merged).length;
   }
 
   async function init() {

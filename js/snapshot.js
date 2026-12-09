@@ -19,7 +19,11 @@ window.Snapshot = (function () {
   "use strict";
 
   var BASE = "data/";
-  var TIMEOUT_MS = 8000;
+  // 2026-12-09：补完历史签名后 snap.js 从 948 KB 涨到 1.28 MB（gzip 后约 235 KB）。
+  // 原来 8 秒在 GitHub Pages 冷启动（边缘未预热，TTFB 实测 0.4~9.1s）时已经贴边，
+  // 文件再涨就直接超时，整条快照链路静默失败、页面回落到 1 天种子数据。
+  // 调高到 15 秒；真正取不到时下面的重试与分文件兜底仍会接管，不会无限等。
+  var TIMEOUT_MS = 15000;
   var meta = null;
   var metaPromise = null;
   var cache = {};
@@ -134,7 +138,11 @@ window.Snapshot = (function () {
         return data;
       });
     }).then(function (data) {
+      // 只在真的拿到数据时缓存。原先无条件缓存，一旦某次超时把 promise 钉成 null，
+      // 之后所有 loadDaily/loadReview 都会立刻拿到 null，重试也没有意义 ——
+      // 页面就永久停在种子数据上，得刷新才行。
       if (data) bundle = data;
+      else bundlePromise = null;
       return data;
     });
     return bundlePromise;
