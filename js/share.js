@@ -10,15 +10,27 @@
   // 发布链接的默认分享码；当 URL 与本地缓存都没有时使用，保证站内跳转不中断
   var DEFAULT_SHARE_CODE = "BTK6CYLEX7";
   var STORAGE_KEY = "wb_dashboard_sharecode_v1";
-  // 正式发布后的公网域名。本地预览 / 127.0.0.1 打开时，分享链接一律指向这里，
-  // 避免把只有自己能访问的本地地址发给同事（对方打开就是「无法访问此网站」）。
-  // 2026-12-07：原 workbuddy.host 域名因云服务额度耗尽已返回 403（credits_exhausted），
-  // 站点已迁至 GitHub Pages，此处同步改为 Pages 地址（项目站点含子路径，勿加尾部斜杠）。
-  var PUBLIC_ORIGIN = "https://shenyannengzai.github.io/material-dashboard-data";
+  // 分享链接的域名来源（2026-12-10 改）：
+  //
+  // 原实现把域名写死为 github.io。GitHub Pages 在国内实测 5 次里 3 次 20 秒超时，
+  // 而站点已迁到国内节点，写死旧域名会让「从新域名点分享 → 又复制出慢链接」。
+  // 现在：线上环境一律用**当前页面所在域名**，新域名发布后自动生效、无需改代码；
+  //      只有本地预览（127.0.0.1 / localhost）才回落到固定域名，
+  //      避免把只有自己能访问的地址发给同事。
+  var FALLBACK_ORIGIN = "https://shenyannengzai.github.io/material-dashboard-data";
 
   function isLocalOrigin(origin) {
     return /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])(:\d+)?$/i.test(origin || "") ||
       /\/preview\//i.test(window.location.pathname || "");
+  }
+
+  function publicOrigin() {
+    try {
+      var origin = window.location.origin || "";
+      // 只接受 http(s)。file:// 等协议没有可分享的域名，走回落。
+      if (/^https?:\/\//i.test(origin) && !isLocalOrigin(origin)) return origin;
+    } catch (e) { /* 忽略 */ }
+    return FALLBACK_ORIGIN;
   }
 
   function fromUrl() {
@@ -158,7 +170,7 @@
    *
    *  2026-12-07 修正：原实现用 window.location.origin 作为域名，
    *  导致「在旧域名上点分享 → 复制出旧域名地址 → 打开还是旧版」的死循环。
-   *  现在**无论当前在哪个域名打开**，分享链接一律指向 PUBLIC_ORIGIN（Pages），
+   *  现在线上环境一律指向**当前所在域名**（publicOrigin()），本地预览才用固定回落域名，
    *  保证转发出去的永远是同一个可用地址。
    *
    *  路径也只取文件名再拼接，避免项目站点子路径 /material-dashboard-data
@@ -187,7 +199,7 @@
     var ver = readAssetVersion();
     var tail = publicOnly ? "" : "?sharecode=" + encodeURIComponent(shareCode);
     if (ver) tail += (tail ? "&" : "?") + "av=" + encodeURIComponent(ver);
-    return PUBLIC_ORIGIN + "/" + name + tail;
+    return publicOrigin() + "/" + name + tail;
   }
 
   /**
