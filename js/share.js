@@ -190,12 +190,23 @@
     return PUBLIC_ORIGIN + "/" + name + tail;
   }
 
-  /** 读取页面声明的资产版本：优先 <meta name="asset-version">，其次主脚本自身的 ?v= */
+  /**
+   * 读取页面声明的资产版本。
+   *
+   * 顺序：<html data-asset-ver> ＞ <meta name="asset-version"> ＞ 页面里最大的 ?v=。
+   *
+   * 为什么 data-asset-ver 排第一：它是 push_site.py 按「js/css + html 内容」算出来的
+   * 真实版本摘要，也是页面自检（checkAssetVersion）比对用的同一个值。之前漏了这一步，
+   * 回落到「最大的 ?v=」，结果拿到的是样式表的 ?v=54 之类，拼出来的 av 数是假的
+   * （实测生成过 av=v20261210052932），链接自带版本等于失效。
+   */
   function readAssetVersion() {
     try {
+      var root = document.documentElement.getAttribute("data-asset-ver");
+      if (root) return root;
       var meta = document.querySelector('meta[name="asset-version"]');
       if (meta && meta.getAttribute("content")) return meta.getAttribute("content");
-      // 没有显式声明时，用页面里最大的 ?v= 值当版本（间接反映这一版的新旧）
+      // 最后兜底：用页面里最大的 ?v= 值（间接反映这一版的新旧）
       var max = 0;
       Array.prototype.forEach.call(document.querySelectorAll("script[src], link[href]"), function (n) {
         var url = n.getAttribute("src") || n.getAttribute("href") || "";
