@@ -13,6 +13,28 @@
 (function () {
   var filter = { search: "", direction: "" };
 
+  /**
+   * 测试用「错误素材」剔除 —— 展示层兜底。
+   *
+   * 导入链路（页面手工导入 / scripts/import_review_net.py 自动导入）都已剔除，
+   * 这里再挡一次是防止三个口子漏进来：
+   *   1) 历史遗留的旧日期桶（导入器改造之前录的）
+   *   2) 云端/快照里别人机器上传的记录
+   *   3) 素材改名后才带上「错误素材」的存量行
+   * 用户口径是「看板筛选出的名单默认剔除错误素材」，所以这一层不能只依赖导入。
+   */
+  function isErrorMaterial(r) {
+    var name = String((r && r.name) || "");
+    var dir = String((r && r.direction) || "");
+    return name.indexOf("错误素材") !== -1 || dir.indexOf("错误素材") !== -1;
+  }
+
+  /** 取当前记录里可用于展示的行：已剔除错误素材 */
+  function visibleRows(record) {
+    var rows = (record || {}).rows || [];
+    return rows.filter(function (r) { return !isErrorMaterial(r); });
+  }
+
   /** 方向归一化：优先走取数规则引擎，并从素材名称取原始片段重算，规则修改后实时生效 */
   function dirOf(r) {
     if (window.RuleEngine && typeof window.RuleEngine.directionOf === "function") {
@@ -33,10 +55,19 @@
     { key: "shareText", label: "数量占比" }
   ];
 
+  /**
+   * 统计口径。明细记录先剔掉错误素材再统计，保证「卡片数字 = 名单行数」。
+   * 压缩统计（云端回传，只有 count/dirs 没有逐条 rows）无从过滤，只能照原样用；
+   * 那种形态下污染在源头，这里挡不住，只能靠导入链路保证干净。
+   */
   function statsOf(record) {
+    if (window.StatsCompact && window.StatsCompact.isCompact(record)) {
+      return window.StatsCompact.statsOf(record, "review");
+    }
+    var clean = { rows: visibleRows(record), removedCount: (record || {}).removedCount || 0 };
     return window.StatsCompact
-      ? window.StatsCompact.statsOf(record, "review")
-      : { count: ((record || {}).rows || []).length, total: 0, dropped: (record || {}).removedCount || 0, dirs: [] };
+      ? window.StatsCompact.statsOf(clean, "review")
+      : { count: clean.rows.length, total: 0, dropped: clean.removedCount, dirs: [] };
   }
 
   /** 把方向统计转成可复制的行 */
@@ -146,7 +177,9 @@
 
   /** 完整明细视图 */
   function renderDetail(el, current) {
-    var rows = current.record.rows || [];
+    // 展示层兜底剔除「错误素材」：导入链路已过滤，这里再挡一次，
+    // 保证任何来源的数据（历史桶 / 他人快照 / 改名存货）都不会出现在名单里。
+    var rows = visibleRows(current.record);
     var dirs = [];
     rows.forEach(function (r) {
       var d = dirOf(r);
