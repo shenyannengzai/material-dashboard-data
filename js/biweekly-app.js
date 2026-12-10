@@ -66,18 +66,44 @@
     periodSelect.removeAttribute("max");
   }
 
-  /** 选出数据最完整的周期作为默认：明细行数最多的优先，避免落到只有几条的单日残缺周期 */
+  /** 选出默认周期：与项目概览等其他面板一致，默认停在**最新的一期**。
+   *
+   *  2026-12-10 修正：旧实现是「明细行数最多的一期优先」，本意是避免落到
+   *  只有几条的单日残缺周期，但副作用是——当最新一期刚导入、条数还没累积起来时，
+   *  页面会自动跳回上一期（行数更多的旧周期）。用户看到的就是「打开还是老日期」，
+   *  与其他面板「默认最新」的行为也不一致。
+   *
+   *  现在按「期末日」取最大的一期（并列时比起始日），即最新一期。
+   *  唯一例外：最新一期是个空壳（无明细行且无 materialCount），
+   *  此时退到次新的一期，避免首屏整片空白——但绝不因为「行数少」而跳过最新期。
+   */
+  function periodEndOf(p) {
+    var b = BWStore.boundsOf(p);
+    return b ? b.end : String(p).slice(0, 10);
+  }
+
+  function periodHasData(p) {
+    var rec = BWStore.getData(p);
+    if (!rec) return false;
+    if (Array.isArray(rec.rows) && rec.rows.length > 0) return true;
+    return !!(rec.materialCount && Number(rec.materialCount) > 0);
+  }
+
   function pickDefaultPeriod(periods) {
-    var best = periods[0];
-    var bestRows = -1;
-    (periods || []).forEach(function (p) {
-      var rec = BWStore.getData(p);
-      var n = rec && Array.isArray(rec.rows) ? rec.rows.length : 0;
-      // 压缩统计周期没有明细行时，用 materialCount 兜底
-      if (!n && rec && rec.materialCount) n = rec.materialCount;
-      if (n > bestRows) { bestRows = n; best = p; }
+    if (!periods || !periods.length) return null;
+    // 按期末日倒序（同期末日再比起始日），首位即最新一期
+    var sorted = periods.slice().sort(function (a, b) {
+      var ea = periodEndOf(a), eb = periodEndOf(b);
+      if (ea !== eb) return eb.localeCompare(ea);
+      var sa = (BWStore.boundsOf(a) || {}).start || "";
+      var sb = (BWStore.boundsOf(b) || {}).start || "";
+      return sb.localeCompare(sa);
     });
-    return best;
+    // 最新一期有数据 → 直接用它；是空壳则退到最近的、有数据的一期
+    for (var i = 0; i < sorted.length; i++) {
+      if (periodHasData(sorted[i])) return sorted[i];
+    }
+    return sorted[0];
   }
 
   /** 根据当前周期渲染所有模块 */
@@ -87,13 +113,13 @@
       renderEmptyState();
       return;
     }
-    // 用户没手动选过时，始终按"数据最完整"选默认周期；
-    // 这样云端快照补齐后会自动从残缺的单日周期切回 271 条主周期。
+    // 用户没手动选过时，默认停在最新一期（与其他面板「默认最新日期」一致）。
     if (!userPickedPeriod || !currentPeriod || periods.indexOf(currentPeriod) === -1) {
       currentPeriod = pickDefaultPeriod(periods);
-      // 自动选期时，日历显示该期的代表日（起始日），不残留上一次手挑的日子
+      // 自动选期时，日历显示该期的**期末日**（最新的一天），
+      // 与「默认最新」的语义对齐；旧代码显示起始日，看起来像停在更早的日期。
       var autoB = BWStore.boundsOf(currentPeriod);
-      pickedDate = autoB ? autoB.start : "";
+      pickedDate = autoB ? autoB.end : "";
     }
 
     // periods 按日期倒序返回：末尾是最早周期，首位是最新周期。
@@ -124,11 +150,11 @@
     }
 
     var curBounds = BWStore.boundsOf(currentPeriod);
-    // 输入框显示「用户挑的那一天」；没挑过就用该期的起始日做代表
+    // 输入框显示「用户挑的那一天」；没挑过就用该期的期末日做代表（对齐「默认最新」）
     periodSelect.value = pickedDate && curBounds &&
       pickedDate >= curBounds.start && pickedDate <= curBounds.end
       ? pickedDate
-      : (curBounds ? curBounds.start : currentPeriod);
+      : (curBounds ? curBounds.end : currentPeriod);
 
     var record = BWStore.getData(currentPeriod);
     var creation = record.creationRange ? " · 素材创建 " + record.creationRange : "";
