@@ -1650,14 +1650,17 @@ table.mx-table {
 .hx-shade {
   position: absolute;
   top: 0; right: 0; bottom: 0;
-  width: 64px;
+  /* 2026-12-11 修：原来 64px + 末端 .98，恰好把「金雯」和「刘宇浪」
+     之间那一整列的数字虚化掉；收窄到 22px 并大幅减淡，只保留
+     「右边还有内容」的边缘暗示，不压住任何一列的数据。 */
+  width: 22px;
   pointer-events: none;
   opacity: 0;
   transition: opacity .22s ease;
   background: linear-gradient(to right,
     rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, .86) 62%,
-    rgba(255, 255, 255, .98) 100%);
+    rgba(255, 255, 255, .28) 65%,
+    rgba(255, 255, 255, .55) 100%);
   border-radius: 0 10px 10px 0;
   z-index: 7;
 }
