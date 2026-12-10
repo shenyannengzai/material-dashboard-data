@@ -1637,3 +1637,138 @@ table.mx-table {
   .mx-table { font-size: 11.5px; }
   .mx-table thead th, .mx-table tbody td, .mx-table tfoot td { padding: 7px 9px; }
 }
+
+/* ============================================================
+   横向滚动提示（hint-scroll.js 配套）
+   ------------------------------------------------------------
+   问题：分组矩阵表宽 2390px，容器只有 1138px，而 macOS 默认不显示
+   滚动条（滑动时才浮出）。于是「亢宇」明明在最后一列，看的人却
+   以为分组里没这个人——没有任何视觉线索告诉他右边还有内容。
+   解决：内容溢出时给容器压一层右渐隐 + 底部一条可点的提示条，
+   滚到尽头或无需滚动时自动消失。
+   ============================================================ */
+.hx-shade {
+  position: absolute;
+  top: 0; right: 0; bottom: 0;
+  width: 64px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .22s ease;
+  background: linear-gradient(to right,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, .86) 62%,
+    rgba(255, 255, 255, .98) 100%);
+  border-radius: 0 10px 10px 0;
+  z-index: 7;
+}
+
+
+.hx-bar {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: background .18s ease, color .18s ease, border-color .18s ease, opacity .18s ease;
+}
+.hx-bar[hidden] { display: none; }
+.hx-bar:hover { background: #e2ecff; border-color: #b9cdf5; }
+
+.hx-text { letter-spacing: .02em; }
+
+.hx-arrow {
+  font-size: 15px;
+  line-height: 1;
+  font-weight: 700;
+  opacity: .35;
+  transition: opacity .18s ease, transform .18s ease;
+}
+/* 还有可滚方向时对应箭头亮起来，滚到头就淡下去 */
+.hx-bar:not(.hx-at-start) .hx-left { opacity: 1; }
+.hx-bar:not(.hx-at-end) .hx-right { opacity: 1; }
+.hx-bar:not(.hx-at-end) .hx-right { animation: hx-nudge 1.6s ease-in-out infinite; }
+
+@keyframes hx-nudge {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(3px); }
+}
+
+/* 已滚到最右：提示改为完成态，避免占着注意力不放 */
+.hx-bar.hx-at-end {
+  background: var(--surface-soft);
+  border-style: solid;
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hx-bar:not(.hx-at-end) .hx-right { animation: none; }
+}
+
+/* ---------- 成员快捷定位条 ----------
+ * 34 列的表靠横拉找一个人太费劲，这排按钮是「点谁滚到谁」。
+ * 让它在表格上方、贴着一行，视觉上属于表头的一部分。 */
+.hx-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+.hx-nav-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-right: 2px;
+  white-space: nowrap;
+}
+.hx-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: all .15s ease;
+  font-family: inherit;
+}
+.hx-chip:hover {
+  border-color: #b9cdf5;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.hx-chip-on {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+
+/* 跳到某列时让表头闪一下，明确告诉眼睛「看这里」 */
+.hx-flash {
+  animation: hx-flash-kf 1.5s ease-out;
+}
+@keyframes hx-flash-kf {
+  0%   { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, .30); }
+  55%  { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, .16); }
+  100% { box-shadow: inset 0 0 0 9999px rgba(37, 99, 235, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hx-flash { animation: none; background: #dbeafe; }
+}
