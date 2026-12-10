@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html data-asset-ver="4c393020e0b9" lang="zh-CN">
+<html data-asset-ver="56ed6c586391" lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>汽水创意数据看板 · 取数逻辑修改器</title>
-  <link rel="stylesheet" href="css/style.css?v=56">
+  <link rel="stylesheet" href="css/style.css?v=57">
   <!-- 权限门关闭（2026-12-10）：必须内联，不能只靠 js 文件。
        访问者的浏览器可能还缓存着旧的 access-gate.js（里面会加 access-checking
        把整页 hidden），只改 js 内容对他无效。这段内联脚本在外部脚本之前执行，
@@ -232,20 +232,6 @@
           </div>
         </div>
 
-        <!-- 规则搜索（2026-12-10）：规则表 53 条、页面高 4487px，
-             「后期 · 关键词」里 sky→亢宇 排在第 20 行（也是最后一行），
-             在 1366×768 的笔记本上要往下滚 4.1 屏才看得到——
-             用户的原话是「规则修改器内也没有亢宇和sky」，
-             其实有，只是深到找不到。这里给一个搜索框，
-             输入代号或人名即刻过滤并高亮，不用再靠滚动找。 -->
-        <div class="rule-search-bar">
-          <input id="ruleSearch" class="input rule-search-input" type="search"
-                 placeholder="搜索代号或人名，如 sky / 亢宇" autocomplete="off"
-                 aria-label="搜索规则">
-          <span id="ruleSearchCount" class="rule-search-count"></span>
-          <button id="ruleSearchClear" class="btn btn-ghost btn-sm" type="button" hidden>清除</button>
-        </div>
-
         <div id="ruleGroups"></div>
       </main>
     </div>
@@ -387,6 +373,6 @@
   <script src="js/store.js?v=17"></script>
   <script src="js/rule-engine.js?v=11"></script>
   <script src="js/group-recalc.js?v=2"></script>
-  <script src="js/data-rule-store.js?v=12"></script>
+  <script src="js/data-rule-store.js?v=13"></script>
 </body>
 </html>

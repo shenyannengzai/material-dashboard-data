@@ -373,8 +373,16 @@
       .then(function (data) {
         var latest = data && data.version;
         if (!latest || latest === mine) return;
-        // 只在服务器版本比本机新时才刷（版本号是 YYYYMMDDHHmmss，可直接比大小）
-        if (String(latest) <= String(mine)) return;
+        /* 2026-12-10 修正：这里原来写的是 String(latest) <= String(mine) 就 return，
+         * 前提是「版本号是 YYYYMMDDHHmmss 时间戳，可直接比大小」。
+         * 但版本号后来改成了内容摘要（md5 前 12 位，如 4c393020e0b9），
+         * 摘要之间没有大小关系——新摘要在字典序上恰好小于旧摘要时，
+         * 这里会认定「服务器不比本机新」而直接不刷新，访客永远卡在旧版。
+         *
+         * 实测就是这个 bug 让「非本地浏览器看不到亢宇」：本机 localStorage 里
+         * 早就是当前版（显示正常），别人机器上留着某个旧摘要，新摘要比它小，
+         * 于是永远不触发重载。摘要只表示相等/不相等，不表示先后。
+         * 现在：只要不相等就认为有新版本，刷新一次（有 sessionStorage 防重复）。 */
         var switched = "";
         try { switched = sessionStorage.getItem(ASSET_VER_KEY) || ""; } catch (e) {}
         if (switched === String(latest)) return;  // 这一版已经刷过一次，别再刷

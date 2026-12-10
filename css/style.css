@@ -1715,39 +1715,6 @@ table.mx-table {
 }
 
 
-/* ---------- 规则搜索（data-rule-editor.html） ----------
- * 规则表 53 条、页面高 4487px，「后期 · 关键词」里 sky→亢宇 排在第 20 行，
- * 1366×768 的笔记本要滚 4.1 屏才看得到。搜索框把「靠滚动找」降成「敲两个字」。 */
-.rule-search-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-  padding: 10px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-sm);
-}
-.rule-search-input {
-  flex: 0 1 340px;
-  height: 34px;
-  font-size: 13px;
-}
-.rule-search-count {
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-/* 命中片段高亮：用浅黄底 + 主色字，扫描时最跳 */
-mark.rule-hit {
-  background: #fff3c4;
-  color: var(--primary-dark);
-  font-weight: 700;
-  padding: 0 2px;
-  border-radius: 3px;
-}
-
 /* ---------- 分组表：成员定位 ----------
  * 31 列、2390px 宽，人均在最右，靠横拉找人不现实。
  * 搜索框 + 命中列高亮，把「找一个人」从滚动搜索降成敲两个字。 */
