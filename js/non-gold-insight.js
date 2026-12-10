@@ -119,10 +119,17 @@
     return String(raw || "").trim() || "未分类";
   }
 
+  /**
+   * 全量日耗 · 单曲/会员方向按 CID 聚合的数据（Snapshot.loadFullDaily 异步注入）。
+   * 与金币洞察同源：都来自全量底表，而不是 daily.json 里的 TOP20 明细。
+   */
+  var fullDailyDates = null;      // { date: { items:[{dir,cid,name,amount,count}] } }
+  var fullDailyTried = false;
+
   /** 可用日期（截至 t-2，按日期降序）；当日与 t-1 底表通常尚未更新 */
   function availableDates() {
     var end = shiftDate(ymd(new Date()), -2);
-    var all = window.Store ? window.Store.getDates() : [];
+    var all = fullDailyDates ? Object.keys(fullDailyDates) : (window.Store ? window.Store.getDates() : []);
     return all.filter(function (d) { return d && d <= end; })
       .sort(function (a, b) { return b.localeCompare(a); });
   }
@@ -140,11 +147,38 @@
     return false;
   }
 
-  /** 把给定日期里的单曲素材按 CID 合并进 agg，返回命中的素材行数 */
+  /**
+   * 把给定日期里的单曲素材按 CID 合并进 agg，返回命中的素材行数。
+   * 优先用全量日耗数据（full-daily.json）；没加载时回落到 daily.json 的 TOP20。
+   */
   function aggregateSingle(dates, agg) {
     var hits = 0;
     (dates || []).forEach(function (date) {
-      var rec = window.Store.getData(date);
+      if (fullDailyDates && fullDailyDates[date]) {
+        var items = fullDailyDates[date].items || [];
+        items.forEach(function (it) {
+          var dirRaw = it.dir || "";
+          if (!isSingleDirection(dirRaw)) return;
+          var cid = String(it.cid || "").trim();
+          if (!cid) return;
+          var spend = Number(it.amount) || 0;
+          if (!agg[cid]) {
+            agg[cid] = {
+              cid: cid,
+              name: it.name || "",
+              direction: cleanDir(dirRaw),
+              spend: 0,
+              count: 0
+            };
+          }
+          agg[cid].spend += spend;
+          agg[cid].count += Number(it.count) || 1;
+          hits += 1;
+        });
+        return;
+      }
+      // 回落：daily.json 的 TOP20 明细（旧口径，仅当全量数据不可用时）
+      var rec = window.Store && window.Store.getData ? window.Store.getData(date) : null;
       var rows = rec && rec.rows ? rec.rows : [];
       rows.forEach(function (r) {
         var dirRaw = window.RuleEngine && typeof window.RuleEngine.rawDirectionOf === "function"
@@ -178,23 +212,20 @@
     var end = shiftDate(today, -2);
     var allDates = availableDates();
 
-    // 默认取 t-2 ~ t-8；若候选不足 10 条，自动向前扩展窗口（最多 30 天）补齐 TOP10
+    // 固定窗口 t-2 ~ t-8（与金币洞察一致）；无数据的日期自动跳过。
+    // 全量日耗下每天有上千单曲 CID，不需要向前扩展窗口凑 TOP10。
     var usedDates = allDates.filter(function (d) { return d >= start && d <= end; });
     var agg = {};
     aggregateSingle(usedDates, agg);
-    var earlier = allDates.filter(function (d) { return d < start; }).slice(0, 30);
-    for (var i = 0; i < earlier.length && Object.keys(agg).length < 10; i++) {
-      if (aggregateSingle([earlier[i]], agg)) usedDates.push(earlier[i]);
-    }
     usedDates.sort(function (a, b) { return b.localeCompare(a); });
     var windowStart = usedDates.length ? usedDates[usedDates.length - 1] : start;
     var windowEnd = usedDates.length ? usedDates[0] : end;
 
     if (singleTitle) singleTitle.textContent = "近7天单曲 TOP10";
     if (singleRuleExample) {
-      singleRuleExample.textContent = "默认统计窗口 " + start + " ~ " + end +
-        "（t=" + today + "）；本次命中 " + usedDates.length + " 天有数据，无数据的日期自动跳过" +
-        (windowStart < start ? "；候选不足 10 条时已向前补齐至 " + windowStart : "") + "。";
+      singleRuleExample.textContent = "统计窗口 " + start + " ~ " + end +
+        "（t=" + today + "）；本次命中 " + usedDates.length + " 天有数据，无数据的日期自动跳过；" +
+        "取自全量日耗底表（非 TOP20），单曲/会员方向按 CID 合并消耗。";
     }
     if (singleSubtitle) {
       singleSubtitle.textContent = "单曲方向 · 同一 CID 跨天消耗累加 · 降序排名" +
@@ -204,14 +235,12 @@
 
     if (!usedDates.length) {
       singleBody.innerHTML = '<div class="empty-state"><strong>暂无统计数据</strong>' +
-        '统计窗口 ' + start + " ~ " + end + ' 内暂无每日 TOP20 底表数据，请先在「每日 TOP20 追踪」导入。</div>';
+        '统计窗口 ' + start + " ~ " + end + ' 内暂无日耗底表数据。</div>';
       return;
     }
 
-    // 快照还没落地时，Store 里只有内置的 1 天种子数据（11-22）。
-    // 直接渲染会让新访客看到「命中 1 天 / 消耗 2.3 万」，几秒后才跳成「13 天 / 18.8 万」——
-    // 数字先错后对，比多等一下更伤。这里先给骨架，等快照到了再渲染真数据。
-    if (!snapshotReady() && usedDates.length < 3) {
+    // 全量日耗数据还没加载时先给骨架，避免访客看到「命中 1 天」的错误数字。
+    if (!fullDailyDates && !snapshotReady() && usedDates.length < 3) {
       singleBody.innerHTML =
         '<div class="top10-skeleton" role="status" aria-live="polite">' +
           '<div class="top10-skeleton-bar"></div>' +
@@ -592,14 +621,29 @@
   }
 
   /* ---------------- 启动 ---------------- */
+  /** 加载全量日耗（单曲/会员方向），加载完成后重渲染 TOP10 */
+  function loadFullDaily() {
+    if (fullDailyTried) return Promise.resolve();
+    fullDailyTried = true;
+    if (!window.Snapshot || typeof window.Snapshot.loadFullDaily !== "function") return Promise.resolve();
+    return window.Snapshot.loadFullDaily().then(function (dates) {
+      if (dates && Object.keys(dates).length) {
+        fullDailyDates = dates;
+        renderSingle();
+      }
+    }).catch(function () { /* 加载失败保留 TOP20 回落 */ });
+  }
+
   if (window.RuleEngine) window.RuleEngine.onChange(renderSingle);
   renderPlatformTabs();
   renderSingle();
+  loadFullDaily();
   var ready = window.Cloud
     ? window.Cloud.bootstrap(onCloudChange)
     : Promise.resolve({});
   ready.then(function (result) {
     renderSingle();
+    loadFullDaily(); // 全量日耗（单曲 TOP10 数据源）
     loadCharts(); // SDK 就绪后再读榜单表
     if (result && result.error) showToast("云端连接失败：" + result.error + "，当前显示本机数据。", true);
   }).catch(function () {

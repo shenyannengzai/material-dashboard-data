@@ -321,6 +321,15 @@ window.Snapshot = (function () {
       return pickBundle("biweekly").then(function (m) { return m || pickLocal("biweekly.json", "periods"); });
     },
     /**
+     * 全量日耗 · 单曲/会员方向按 CID 聚合（非金币洞察 TOP10 用）。
+     * 与 charts 一样独立成文件，避免塞进首屏精简包拖慢主看板。
+     */
+    loadFullDaily: function () {
+      return loadFile("full-daily.json").then(function (d) {
+        return d && d.dates ? d.dates : null;
+      });
+    },
+    /**
      * 强制取完整包（含 review / biweekly / groupSigs）。
      *
      * 主看板走精简包 snap-daily.js 是为了首屏快，但精简包会覆盖本地记录，
