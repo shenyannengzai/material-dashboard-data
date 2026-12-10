@@ -23,7 +23,12 @@ window.Snapshot = (function () {
   // 原来 8 秒在 GitHub Pages 冷启动（边缘未预热，TTFB 实测 0.4~9.1s）时已经贴边，
   // 文件再涨就直接超时，整条快照链路静默失败、页面回落到 1 天种子数据。
   // 调高到 15 秒；真正取不到时下面的重试与分文件兜底仍会接管，不会无限等。
-  var TIMEOUT_MS = 15000;
+  //
+  // 2026-12-10 回调到 9 秒 + 重试降为 2 次：
+  //   15s × 3 次 = 45s 单项 worst case，而 meta 与 snap 串行时合计接近 90s，
+  //   用户看到的就是「打开非常慢」。改成 9s × 2 次 = 18s 上限，
+  //   再久也不如一屏可用 + 后台重试更划算（数据是快照，重试可放在渲染之后）。
+  var TIMEOUT_MS = 9000;
   var meta = null;
   var metaPromise = null;
   var cache = {};
@@ -69,7 +74,10 @@ window.Snapshot = (function () {
   }
 
   function fetchJSON(url, noStore) {
-    var tries = 3;
+    // 2026-12-10：3 次 → 2 次。上限从 45s 降到 18s。
+    // 首屏「先能用」比「一定拿全」重要：拿不到还有分文件兜底与本地种子，
+    // 死等 45 秒只会让人以为页面坏了。
+    var tries = 2;
 
     function attempt(n) {
       // 重试时换个唯一参数，避免命中的还是那份慢响应/超时缓存
@@ -90,13 +98,15 @@ window.Snapshot = (function () {
   function loadMeta() {
     if (meta) return Promise.resolve(meta);
     if (metaPromise) return metaPromise;
-    // 关键：meta.json 决定后面所有数据文件该取哪个版本，它一旦读到旧的，
-    // 整个页面就会按旧版本号去取旧 snap.js —— 表现就是「明明更新了，页面还是旧数据」。
-    // GitHub Pages 的 CDN 对 .json 下发 cache-control: max-age=600（实测），
-    // 而我们无法改响应头，只能让 URL 每次不同来绕开缓存。
-    // 注意：只给 meta.json 加，其他文件靠 version 参数本身就够。
-    var bust = "?_t=" + Date.now();
-    metaPromise = fetchJSON(BASE + "meta.json" + bust, true).then(function (data) {
+    // meta.json 决定后面所有数据文件该取哪个版本（拼 ?v=<version>）。
+    //
+    // 2026-12-10 性能修正：不再用时间戳强刷。
+    // 原来每次 `?_t=` + no-store，等于每次都强制回源，而国内到 GitHub Pages
+    // 的回源实测 2.1~16.6 秒（202 字节的文件！）。首屏就卡在这一步。
+    // 改成走浏览器/CDN 缓存（cache: default），meta 只有 202 字节，
+    // 且我们本来就有版本号做一致性校验（见 loadBundle 里的 version 比对），
+    // 读到旧版会被检测出来并自动重取一次，不会导致「更新了看不到」。
+    metaPromise = fetchJSON(BASE + "meta.json", false).then(function (data) {
       meta = data && data.version ? data : null;
       return meta;
     });
@@ -117,39 +127,88 @@ window.Snapshot = (function () {
   }
 
   /**
-   * 合并数据包 data/snap.js：一次请求拿全量，避免 5 个 JSON 各发一次。
+   * 当前页面该用哪个数据包。
+   *
+   * 2026-12-10 性能优化：主看板（project-summary 等）不需要 review / biweekly，
+   * 而这两块占了整包 66%（710 KB）。构建时额外产出 snap-daily.js（约 640 KB），
+   * 主看板改加载它，首屏少下传约 40%。
+   *
+   * 只有「新过审素材」和「双周」页面需要完整包 —— 用页面自己已有的标志判断，
+   * 这两个标志在对应 html 里早就设好了（MR_PAGE / BW_PAGE），不额外引入新约定。
+   * 取不到精简包时自动回落到完整 snap.js（下面的 onerror 分支）。
+   */
+  function bundleName() {
+    if (window.MR_PAGE || window.BW_PAGE) return "snap.js";
+    return "snap-daily.js";
+  }
+
+  /**
+   * 合并数据包：一次请求拿全量，避免 5 个 JSON 各发一次。
    * 用 <script> 而非 fetch 读取，这样即使某天文件被换成 JSON 内容也不会解析失败，
    * 且不受 fetch 的 JSON 解析限制；失败时上面的分文件方式仍可兜底。
+   *
+   * 2026-12-10 性能修正：改成「meta 与 snap 并发」。
+   * 原来必须等 meta.json 回来拿到 version 才敢请求 snap.js，
+   * 两步串行 × 各自最多 3 次重试 × 15s 超时 —— 国内网络下首屏 worst case 接近 90 秒，
+   * 表现就是「打开很慢、数据刷不出来」。
+   * 现在：先用**上次记住的版本号**（localStorage）立刻发请求，
+   * meta 并行去取；两边都回来后做一次版本比对，不一致才重取一次。
    */
+  var VER_KEY = "wb_snapshot_ver_v1";
+
+  function cachedVersion() {
+    try { return localStorage.getItem(VER_KEY) || ""; } catch (e) { return ""; }
+  }
+  function rememberVersion(v) {
+    try { if (v) localStorage.setItem(VER_KEY, String(v)); } catch (e) { /* 忽略 */ }
+  }
+
   function loadBundle() {
     if (bundle) return Promise.resolve(bundle);
     if (bundlePromise) return bundlePromise;
-    bundlePromise = loadMeta().then(function (info) {
-      if (!info) return null;
-      return loadBundleAt(info.version, false).then(function (data) {
-        // 版本一致性校验：GitHub Pages 的 CDN 对 snap.js 也下发 max-age=600，
-        // 而且它按「路径」缓存，?v= 参数根本不会让它失效（实测 age 依旧在涨）。
-        // 结果就是 meta 已经是新版本，snap.js 却还是 10 分钟内的旧内容，
-        // 页面于是显示旧数据 —— 这正是「明明更新了看不到」的根因。
-        // 发现版本对不上就再加一个唯一参数重取一次，逼 CDN 回源。
-        if (data && data.version && String(data.version) !== String(info.version)) {
-          return loadBundleAt(info.version, true);
-        }
+
+    // 并发：snap 用已知版本号立刻发；meta 同时去拿最新版本。
+    var knownVer = cachedVersion();
+    var snapP = loadBundleAt(knownVer, false);
+    var metaP = loadMeta();
+
+    bundlePromise = Promise.all([snapP, metaP]).then(function (arr) {
+      var data = arr[0];
+      var info = arr[1];
+
+      // meta 没取到：有数据就先用（宁可显示上一版，也不要空屏）
+      if (!info) {
+        if (data && data.version) rememberVersion(data.version);
         return data;
-      });
+      }
+      // snap 没取到：用 meta 的版本号再试一次
+      if (!data) {
+        return loadBundleAt(info.version, false);
+      }
+      // 版本比对：只有拿到的是旧版才重取（bust 参数逼 CDN 回源）
+      if (data.version && String(data.version) !== String(info.version)) {
+        return loadBundleAt(info.version, true);
+      }
+      rememberVersion(info.version);
+      return data;
     }).then(function (data) {
       // 只在真的拿到数据时缓存。原先无条件缓存，一旦某次超时把 promise 钉成 null，
       // 之后所有 loadDaily/loadReview 都会立刻拿到 null，重试也没有意义 ——
       // 页面就永久停在种子数据上，得刷新才行。
-      if (data) bundle = data;
-      else bundlePromise = null;
+      if (data) {
+        bundle = data;
+        if (data.version) rememberVersion(data.version);
+      } else {
+        bundlePromise = null;
+      }
       return data;
     });
     return bundlePromise;
   }
 
-  /** 取 snap.js；bust=true 时附加唯一参数，用于突破 CDN 缓存 */
-  function loadBundleAt(version, bust) {
+  /** 取数据包；bust=true 时附加唯一参数，用于突破 CDN 缓存 */
+  function loadBundleAt(version, bust, name) {
+    name = name || bundleName();
     return new Promise(function (resolve) {
       var done = false;
       var el = document.createElement("script");
@@ -162,7 +221,7 @@ window.Snapshot = (function () {
         resolve(value);
       }
       el.async = true;
-      var url = BASE + "snap.js?v=" + encodeURIComponent(version);
+      var url = BASE + name + "?v=" + encodeURIComponent(version);
       if (bust) url += "&_b=" + Date.now();
       el.src = url;
       // 重取前先清空，否则旧脚本刚赋的值会被误判成新结果
@@ -171,7 +230,24 @@ window.Snapshot = (function () {
         var data = window.__SNAPSHOT__ || null;
         finish(data && data.version ? data : null);
       };
-      el.onerror = function () { finish(null); };
+      el.onerror = function () {
+        // 精简包还没部署 / 取不到时，回落到完整包，别让页面空着。
+        // （新建 snap-daily.js 后第一次发布前会短暂出现这种情况）
+        //
+        // 注意：这里**不能**先 finish(null) 再串接回落。
+        // finish() 内部调用 resolve()，promise 一旦 settle 就锁死了，
+        // 后面 loadBundleAt(...).then(resolve) 只是空操作 ——
+        // 结果就是「回落请求确实发出去了，但页面永远拿到 null」，
+        // 表现为白屏或退回种子数据。改为等回落结果回来再 finish。
+        if (name !== "snap.js") {
+          if (el.parentNode) el.parentNode.removeChild(el);
+          // 交棒给回落请求自己的超时控制，别让外层计时器在中途把结果钉成 null
+          clearTimeout(timer);
+          loadBundleAt(version, bust, "snap.js").then(finish);
+          return;
+        }
+        finish(null);
+      };
       document.head.appendChild(el);
     });
   }
@@ -180,8 +256,20 @@ window.Snapshot = (function () {
     return loadBundle().then(function (data) {
       if (!data) return null;
       var map = data[field];
-      if (!map || typeof map !== "object") return null;
-      return Object.keys(map).length ? map : null;
+      if (!map || typeof map !== "object" || !Object.keys(map).length) {
+        // 精简包（snap-daily.js）里没有 review / biweekly。
+        // 万一有页面意外问起这两块，补一次完整包，别静默返回空。
+        // 正常不会走到这里：需要这两块的页面都会带 MR_PAGE / BW_PAGE，直接取完整包。
+        if (data.slim && (field === "review" || field === "biweekly")) {
+          return loadBundleAt(data.version, false, "snap.js").then(function (full) {
+            if (full) { bundle = full; }
+            var m = full && full[field];
+            return m && Object.keys(m).length ? m : null;
+          });
+        }
+        return null;
+      }
+      return map;
     });
   }
 

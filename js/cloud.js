@@ -239,34 +239,30 @@ window.Cloud = (function () {
    *   ② 再尝试远端快照（JSONP），拿到后覆盖并重渲染。
    * 远端失败时停留 ①，页面照样可用。
    */
+  /**
+   * 灌入快照数据。
+   *
+   * 2026-12-10 性能修正：原来的 ① / ② 两段代码调的是**完全相同的函数**
+   * （loadDaily/loadReview/loadBiweekly），第二次因为 promise 已缓存，
+   * 并不会多一次网络请求，但会把「合并 + 全站重渲染」白跑一遍。
+   * 冷启动时这一遍要几百毫秒，且会让首屏先画一次再被覆盖（看得见的闪）。
+   * 现在只跑一次，取到的已经是 snap.js 合并包（分文件只是它的兜底）。
+   */
   async function applySnapshot(onPartial) {
     if (snapshotState.tried) return snapshotState;
     snapshotState.tried = true;
     if (!window.Snapshot) return snapshotState;
 
-    // ① 本地快照
     try {
-      var localDaily = await window.Snapshot.loadDaily();
-      var localReview = await window.Snapshot.loadReview();
-      var localBw = await window.Snapshot.loadBiweekly();
-      if (applySnapshotData(localDaily, localReview, localBw) && typeof onPartial === "function") {
+      // 三个并发取，别串行 —— 它们互不依赖，串行会让等待时间相加。
+      var res = await Promise.all([
+        window.Snapshot.loadDaily(),
+        window.Snapshot.loadReview(),
+        window.Snapshot.loadBiweekly()
+      ]);
+      var changed = applySnapshotData(res[0], res[1], res[2]);
+      if (changed && typeof onPartial === "function") {
         try { onPartial(); } catch (e) { /* 渲染回调异常不影响后续 */ }
-      }
-    } catch (e) { /* 忽略 */ }
-
-    // ② 数据包快照（data/snap.js，最权威，覆盖上一步读到的分文件结果）
-    //    数据源已改为站点自有域名，不再用 isRemote() 区分远端/本地：
-    //    只要合并包能解析出数据就应用，避免沿用旧判断导致数据不被覆盖。
-    try {
-      var bundledDaily = await window.Snapshot.loadDaily();
-      if (bundledDaily && Object.keys(bundledDaily).length) {
-        var bundledReview = await window.Snapshot.loadReview();
-        var bundledBw = await window.Snapshot.loadBiweekly();
-        applySnapshotData(bundledDaily, bundledReview, bundledBw);
-        // 不管数据有无变化都刷新状态，否则徽标会停在旧文案
-        if (typeof onPartial === "function") {
-          try { onPartial(); } catch (e) { /* 忽略 */ }
-        }
       }
     } catch (e) { /* 忽略 */ }
 
