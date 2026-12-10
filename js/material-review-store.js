@@ -120,14 +120,34 @@ window.MRStore = (function () {
      */
     getHistoryCids: function (excludeDate) { // eslint-disable-line no-unused-vars
       var set = Object.create(null);
-      // 1) 飞书汇总分表的全量历史 CID（定长 32 位 blob）
+      // 1) 实时基准（由 scripts/sync_feishu_review_history.py 从飞书汇总表拉取）
+      //    这是唯一可信来源：静态快照停在 2026-11-25，之后新增的名单全不在里面，
+      //    实测与飞书当前 1247 个 CID 交集为 0，等于去重失效。
+      var live = window.MR_FEISHU_LIVE_CIDS;
+      if (live && live.length) {
+        for (var j = 0; j < live.length; j++) set[live[j]] = true;
+        return set;
+      }
+      // 2) 回退：旧静态快照（仅在实时基准未加载时兜底）
       var blob = window.MR_FEISHU_HISTORY_BLOB || "";
       for (var i = 0; i + 32 <= blob.length; i += 32) {
         set[blob.substr(i, 32)] = true;
       }
-      // 2) 手动导入的历史 CID（飞书表导出的补充）
+      // 3) 手动导入的历史 CID（飞书表导出的补充）
       addRecordCids(set, getState().dates[HISTORY_KEY]);
       return set;
+    },
+    /** 当前去重基准是否来自实时飞书名单 */
+    isLiveBase: function () {
+      return !!(window.MR_FEISHU_LIVE_CIDS && window.MR_FEISHU_LIVE_CIDS.length);
+    },
+    /** 实时基准的更新时间与条数 */
+    liveBaseInfo: function () {
+      return {
+        live: this.isLiveBase(),
+        count: (window.MR_FEISHU_LIVE_CIDS || []).length,
+        updatedAt: window.MR_FEISHU_LIVE_UPDATED || "",
+      };
     },
     /** 飞书历史名单条数（静态快照） */
     feishuHistoryCount: function () {
