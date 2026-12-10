@@ -216,7 +216,7 @@
       <div class="modal-header">
         <div>
           <h2 id="mrAddModalTitle">导入新过审素材</h2>
-          <p>上传原始表或粘贴表格，自动提取审核日期/CID/名称/方向，并按历史过审素材去重</p>
+          <p>上传原始表或粘贴表格，自动提取审核日期/CID/名称/方向；每次导入都实时对照飞书名单去重</p>
         </div>
         <button class="icon-btn" type="button" data-close-mr-modal aria-label="关闭">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -256,6 +256,10 @@
         </div>
 
         <button id="mrParseBtn" class="btn btn-secondary btn-block" type="button">解析并预览</button>
+        <p class="preview-note" style="margin-top:8px">
+          点「解析并预览」会先实时拉取飞书「每日新过审素材汇总」作为去重基准，拉不到就中止导入。
+          <button id="mrRefreshBaseBtn" class="link-danger" type="button" style="border:0;background:none;padding:0 0 0 4px;cursor:pointer">刷新飞书基准</button>
+        </p>
 
         <div id="mrPreviewBox" class="preview-box" hidden>
           <div class="preview-head">
@@ -284,14 +288,21 @@
   <script src="js/rule-engine.js?v=11"></script>
   <script src="js/material-review-seed.js?v=11"></script>
   <script src="js/mr-feishu-history.js?v=11"></script>
-  <script src="js/material-review-store.js?v=14"></script>
+  <script src="js/mr-feishu-live.js?v=2"></script>
+  <script src="js/mr-feishu-base-api.js?v=1"></script>
+  <script src="js/material-review-store.js?v=16"></script>
   <script src="js/cloud.js?v=28"></script>
   <script src="js/registry.js?v=11"></script>
   <script src="js/table-copy.js?v=11"></script>
   <script src="js/share.js?v=16"></script>
-  <script src="js/auto-publish.js?v=13"></script>
+  <!-- 方向聚合：本页导入素材后要自动上线，快照里必须带上 directionAgg，
+       否则 auto-publish 会以「本页没加载该模块」为由把远端聚合当空值处理，
+       连带把项目概览的涨跌归因冲掉（2026-12-10 事故）。
+       必须放在 auto-publish.js 之前，保证它打包时读得到。 -->
+  <script src="js/direction-agg-store.js?v=4"></script>
+  <script src="js/auto-publish.js?v=14"></script>
   <script src="js/material-review-modules.js?v=28"></script>
-  <script src="js/material-review-app.js?v=24"></script>
+  <script src="js/material-review-app.js?v=26"></script>
   <script src="js/date-picker.js?v=12"></script>
 </body>
 </html>
