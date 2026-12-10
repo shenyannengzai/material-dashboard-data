@@ -60,69 +60,6 @@
     }
     anchor.parentNode.insertBefore(bar, anchor.nextSibling);
 
-    /**
-     * 成员快捷定位条。
-     *
-     * 光有「左右拖动」提示还不够：34 列、2390px，想找「亢宇」还是要
-     * 一格一格横拉着数过去。所以在表格上方铺一排人名按钮，点谁就
-     * 直接滚到谁那一列并闪一下，把「找一个人」从滚动搜索降成点一下。
-     *
-     * 只有真溢出（列多到看不全）时才生成，短表格不受影响。
-     */
-    var nav = null;
-    function buildNav() {
-      if (nav) return;
-      var ths = box.querySelectorAll("thead tr:last-child th, thead tr:first-child th");
-      if (!ths.length) return;
-      // 取「成员名」那一行：优先第二行；只有一行表头时就用第一行
-      var headRows = box.querySelectorAll("thead tr");
-      var nameRow = headRows.length > 1 ? headRows[headRows.length - 1] : headRows[0];
-      if (!nameRow) return;
-      var cells = nameRow.children;
-      var names = [];
-      Array.prototype.forEach.call(cells, function (th, i) {
-        var t = (th.innerText || "").replace(/\s+/g, " ").trim();
-        // 跳过「总计 / 日均」这类汇总行标签和空列
-        if (!t || /^(总计|日均|合计)$/.test(t)) return;
-        names.push({ i: i, text: t });
-      });
-      if (names.length < 4) return;      // 列太少没必要做导航
-
-      nav = document.createElement("div");
-      nav.className = "hx-nav";
-      var label = document.createElement("span");
-      label.className = "hx-nav-label";
-      label.textContent = "快速定位：";
-      nav.appendChild(label);
-
-      names.forEach(function (n) {
-        var b = document.createElement("button");
-        b.type = "button";
-        b.className = "hx-chip";
-        b.textContent = n.text;
-        b.title = "跳到「" + n.text + "」这一列";
-        b.addEventListener("click", function () {
-          var th = nameRow.children[n.i];
-          if (!th) return;
-          // offsetLeft 是相对表格的；表格在 box 里，直接滚 box
-          var target = th.offsetLeft - 8;
-          box.scrollTo({ left: Math.max(0, target), behavior: "smooth" });
-          th.classList.remove("hx-flash");
-          // 强制重排，让动画能重复触发
-          void th.offsetWidth;
-          th.classList.add("hx-flash");
-          setTimeout(function () { th.classList.remove("hx-flash"); }, 1600);
-          Array.prototype.forEach.call(nav.querySelectorAll(".hx-chip"), function (c) {
-            c.classList.toggle("hx-chip-on", c === b);
-          });
-        });
-        nav.appendChild(b);
-      });
-
-      box.parentNode.insertBefore(nav, box);
-    }
-
-    buildNav();
 
     function update() {
       var overflow = box.scrollWidth - box.clientWidth;

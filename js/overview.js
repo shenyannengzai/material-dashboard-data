@@ -1684,6 +1684,69 @@
     });
   });
 
+  /* 分组矩阵表：成员定位（2026-12-10）
+   *
+   * 表格 2390px 宽、31 列，亢宇在第 31 列（最右）。1440 视口下容器只有 1138px，
+   * 要横拉 1254px 才看得到；macOS 又默认不显示横向滚动条，页面上毫无提示。
+   * 用户多次反馈「分组里没有亢宇」——其实有，只是藏在最右边。
+   *
+   * 这里不做「一排人各一个按钮」（用户明确说不要），只给一个输入框：
+   * 敲名字或代号 → 找到对应列 → 高亮 + 横向滚过去。没有匹配就给提示。
+   */
+  (function bindMemberLocate() {
+    var input = document.getElementById("grpMemberSearch");
+    if (!input) return;
+
+    function clearMarks() {
+      Array.prototype.forEach.call(
+        document.querySelectorAll(".mx-table th.mx-locate, .mx-table td.mx-locate"),
+        function (el) { el.classList.remove("mx-locate"); }
+      );
+    }
+
+    function locate(term) {
+      clearMarks();
+      var t = String(term || "").trim();
+      if (!t) return;
+      var wrap = document.querySelector(".mx-wrap");
+      if (!wrap) return;
+      var heads = wrap.querySelectorAll("thead tr:last-child th");
+      var idx = -1, label = "";
+      Array.prototype.forEach.call(heads, function (th, i) {
+        var name = (th.innerText || "").trim();
+        // 成员列才有名字；「小计 / 其他 / 当日合计」不参与定位
+        if (!name || /^(小计|其他|当日合计|总计|日均)$/.test(name)) return;
+        if (idx === -1 && name.indexOf(t) !== -1) { idx = i; label = name; }
+      });
+      if (idx === -1) {
+        showToast("没有叫「" + t + "」的成员列", true);
+        return;
+      }
+      // 表头与数据行都要高亮，单独亮表头会让人对不上数字
+      wrap.querySelectorAll("thead tr").forEach(function (tr) {
+        if (tr.children[idx]) tr.children[idx].classList.add("mx-locate");
+      });
+      wrap.querySelectorAll("tbody tr").forEach(function (tr) {
+        if (tr.children[idx + 1]) tr.children[idx + 1].classList.add("mx-locate");
+      });
+      var th = heads[idx];
+      // offsetLeft 相对表格；表格左端还有 sticky 的日期列，多让 8px 免得被压住
+      wrap.scrollTo({ left: Math.max(0, th.offsetLeft - 8), behavior: "smooth" });
+      showToast("已定位到「" + label + "」这一列");
+    }
+
+    var timer = null;
+    input.addEventListener("input", function () {
+      // 输入时轻微防抖：表格 31 列，逐字符重排高亮没必要
+      clearTimeout(timer);
+      timer = setTimeout(function () { locate(input.value); }, 260);
+    });
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { clearTimeout(timer); locate(input.value); }
+      if (e.key === "Escape") { input.value = ""; clearMarks(); }
+    });
+  })();
+
   /* 分组矩阵表：复制为 TSV（带表头），可直接粘贴进 Excel / 腾讯文档 */
   (function bindMatrixCopy() {
     var btn = document.getElementById("grpMatrixCopyBtn");

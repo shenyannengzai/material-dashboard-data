@@ -345,6 +345,25 @@
 
   // ------------------------------------------------------------ 渲染
 
+  /* 当前搜索词（小写）。空串表示不过滤。
+   * 为什么要按「关键词 or 输出」两边匹配：用户可能记得代号（sky），
+   * 也可能记得中文名（亢宇），两种输入都要能命中同一行。 */
+  var searchTerm = "";
+
+  function escRe(s) {
+    return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  /** 把命中的片段用 <mark> 包起来，让人一眼看到匹配在哪 */
+  function highlight(text, term) {
+    var safe = esc(text);
+    if (!term) return safe;
+    try {
+      var re = new RegExp("(" + escRe(term) + ")", "gi");
+      return safe.replace(re, '<mark class="rule-hit">$1</mark>');
+    } catch (e) { return safe; }
+  }
+
   function render() {
     if (!el.ruleGroups) return;
     if (!rules.length) {
@@ -365,13 +384,42 @@
         return d !== 0 ? d : (Number(a.id) || 0) - (Number(b.id) || 0);
       });
     });
+    // ---- 搜索过滤 ----
+    // 命中「关键词」或「输出/口径」都算；同时把分组也裁掉，
+    // 否则 5 个空分组卡片堆在上面，还是要滚很久才看到结果。
+    var term = searchTerm.trim().toLowerCase();
+    var hitTotal = 0;
+    if (term) {
+      order = order.filter(function (name) {
+        var kept = byName[name].filter(function (r) {
+          return String(r.key_text || "").toLowerCase().indexOf(term) !== -1 ||
+                 String(r.value_text || "").toLowerCase().indexOf(term) !== -1 ||
+                 String(r.note || "").toLowerCase().indexOf(term) !== -1;
+        });
+        byName[name] = kept;
+        hitTotal += kept.length;
+        return kept.length > 0;
+      });
+    }
+    if (el.ruleSearchCount) {
+      if (!term) el.ruleSearchCount.textContent = "";
+      else el.ruleSearchCount.textContent = hitTotal ? ("命中 " + hitTotal + " 条") : "没有匹配的规则";
+    }
+    if (el.ruleSearchClear) el.ruleSearchClear.hidden = !term;
+
+    if (term && !order.length) {
+      el.ruleGroups.innerHTML = '<div class="card"><div class="rule-empty">' +
+        '没有找到包含「' + esc(searchTerm) + '」的规则。</div></div>';
+      return;
+    }
+
     el.ruleGroups.innerHTML = order.map(function (name) {
       var list = byName[name];
       var rows = list.map(function (r) {
         var note = r.note ? '<span class="note-cell">' + esc(r.note) + '</span>' : "";
         return '<tr>'
-          + '<td class="key-cell">' + esc(r.key_text) + '</td>'
-          + '<td class="value-cell">' + esc(r.value_text) + (note ? '<br>' + note : "") + '</td>'
+          + '<td class="key-cell">' + highlight(r.key_text, term) + '</td>'
+          + '<td class="value-cell">' + highlight(r.value_text, term) + (note ? '<br>' + note : "") + '</td>'
           + '<td class="op-cell"><span class="rule-op-actions">'
           + '<button class="rule-edit-btn" type="button" data-rule-id="' + esc(r.id) + '" data-rule-key="' + esc(r.key_text) + '">修改</button>'
           + '<button class="rule-delete-btn" type="button" data-rule-id="' + esc(r.id) + '" data-rule-key="' + esc(r.key_text) + '">删除</button>'
@@ -674,6 +722,31 @@
 
   function bind() {
     el.addRuleBtn.addEventListener("click", function () { openModal(null); });
+
+    /* 搜索框：输入即过滤，不做防抖——53 条规则重渲染是毫秒级，
+     * 加防抖反而让「敲完字等一下才出结果」显得迟钝。 */
+    if (el.ruleSearch) {
+      el.ruleSearch.addEventListener("input", function () {
+        searchTerm = el.ruleSearch.value || "";
+        render();
+      });
+      // Esc 清空，符合搜索框的习惯
+      el.ruleSearch.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") {
+          el.ruleSearch.value = "";
+          searchTerm = "";
+          render();
+        }
+      });
+    }
+    if (el.ruleSearchClear) {
+      el.ruleSearchClear.addEventListener("click", function () {
+        if (el.ruleSearch) el.ruleSearch.value = "";
+        searchTerm = "";
+        render();
+        if (el.ruleSearch) el.ruleSearch.focus();
+      });
+    }
     el.confirmRuleBtn.addEventListener("click", function () {
       if (editingRuleId) saveRule(); else addRule();
     });
@@ -781,6 +854,9 @@
     el.ruleCount = document.getElementById("ruleCount");
     el.ruleSyncHint = document.getElementById("ruleSyncHint");
     el.ruleGroups = document.getElementById("ruleGroups");
+    el.ruleSearch = document.getElementById("ruleSearch");
+    el.ruleSearchCount = document.getElementById("ruleSearchCount");
+    el.ruleSearchClear = document.getElementById("ruleSearchClear");
     el.addRuleBtn = document.getElementById("addRuleBtn");
     el.addRuleModal = document.getElementById("addRuleModal");
     el.ruleModalTitle = document.getElementById("addRuleTitle");

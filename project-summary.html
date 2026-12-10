@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html data-asset-ver="60dad7dcaa8c" lang="zh-CN">
+<html data-asset-ver="4c393020e0b9" lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>汽水创意数据看板 · 数据概览</title>
-  <link rel="stylesheet" href="css/style.css?v=55">
+  <link rel="stylesheet" href="css/style.css?v=56">
   <!-- 权限门关闭（2026-12-10）：必须内联，不能只靠 js 文件。
        访问者的浏览器可能还缓存着旧的 access-gate.js（里面会加 access-checking
        把整页 hidden），只改 js 内容对他无效。这段内联脚本在外部脚本之前执行，
@@ -45,7 +45,7 @@
 })();
   </script>
   <script src="js/access-gate.js?v=11"></script>
-  <script src="js/hint-scroll.js?v=1"></script>
+  <script src="js/hint-scroll.js?v=2"></script>
   <!-- 首屏防跳：在首次绘制前定好侧边栏展开状态（不依赖外部文件） -->
   <script>
 (function () {
@@ -309,6 +309,12 @@
               <div class="card-head">
                 <div><h2 id="grpTitle">分组数据</h2><p id="grpSubtitle">按素材名称代号拆分消耗 · 小组消耗 = 组长 + 后期 · 编导不计入组总</p></div>
                 <div class="grp-head-right">
+                  <!-- 成员定位（2026-12-10）：表格 2390px 宽、31 列，亢宇在最右一列，
+                       1440 视口要横拉 1254px 才看得到，用户因此认为「分组里没有亢宇」。
+                       给一个搜索框：输入人名或代号，直接高亮该列并横向滚过去。 -->
+                  <input id="grpMemberSearch" class="input grp-member-search" type="search"
+                         placeholder="定位成员，如 亢宇" autocomplete="off"
+                         aria-label="定位成员列">
                   <!-- 日期筛选已统一到页面顶部那一个控件，这里只留复制按钮。
                        分组表跟着顶部日期走：单日看一天，区间看逐日明细 + 表头总计/日均。 -->
                   <button id="grpMatrixCopyBtn" class="btn btn-ghost btn-sm copy-table-btn" type="button">
@@ -361,6 +367,6 @@
   <script src="js/auto-publish.js?v=14"></script>
   <script src="js/date-picker.js?v=14"></script>
   <script src="js/group-recalc.js?v=2"></script>
-  <script src="js/overview.js?v=42"></script>
+  <script src="js/overview.js?v=43"></script>
 </body>
 </html>
