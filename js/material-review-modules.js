@@ -1,9 +1,9 @@
 /**
  * 每日新过审素材看板模块（注册器见 js/registry.js）
- * 数据维度：素材创建时间 / 素材CID / 素材名称 / 素材方向
+ * 数据维度：审核状态更新日期 / 素材CID / 素材名称 / 素材方向
  *
- * 「素材创建时间」= 素材自身的创建日（取自素材名末尾 MMDD），
- * 与列表所选的「拉取日」不是同一个概念：12-10 这批里混着 1208/1209 创建的很正常。
+ * 「审核状态更新日期」= 这批素材归到的目标日（今天拉出来的新过审素材就归今天）。
+ * 素材自身的创建日不参与展示，也不影响归桶。
  *
  * 云端为节省空间只存压缩统计（数量 + 方向分布 + 精简CID索引），
  * 因此本页支持两种数据形态：
@@ -22,7 +22,7 @@
   }
 
   var COPY_COLUMNS = [
-    { key: "reviewDate", label: "素材创建时间" },
+    { key: "reviewDate", label: "审核状态更新日期" },
     { key: "cid", label: "素材CID" },
     { key: "name", label: "素材名称" },
     { key: "direction", label: "素材方向", transform: Utils.cleanDirection }
@@ -158,7 +158,7 @@
       '<div class="card">' +
         '<div class="card-head">' +
           '<div><h2>每日新过审素材名单</h2>' +
-            '<p>已对历史过审素材去重 · 素材创建时间取自素材名末尾的月份日期（如 -1209 即 12 月 9 日创建）</p></div>' +
+            '<p>已对历史过审素材去重 · 审核状态更新日期对应原表「审核状态」中的 approved 日期</p></div>' +
           '<div class="table-tools">' +
             '<span class="badge">' + rows.length + ' 条</span>' +
             '<input id="mrSearchInput" class="input" type="search" placeholder="搜索素材名称 / CID" value="' + Utils.escapeHtml(filter.search) + '">' +
@@ -224,7 +224,7 @@
       body.innerHTML =
         '<div class="table-wrap"><table class="data-table">' +
         '<thead><tr>' +
-          '<th>素材创建时间</th><th>素材CID</th><th>素材名称</th><th>素材方向</th>' +
+          '<th>审核状态更新日期</th><th>素材CID</th><th>素材名称</th><th>素材方向</th>' +
         '</tr></thead><tbody>' +
         slice.map(rowHtml).join("") +
         '</tbody></table></div>' +
