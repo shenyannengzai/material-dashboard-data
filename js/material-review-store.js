@@ -230,6 +230,57 @@ window.MRDataParser = (function () {
   }
 
   /**
+   * 从素材名里提取素材创建日（MMDD）。
+   *
+   * 为什么不能只认一种写法：素材名里的日期有四种格式，早期只匹配第一种，
+   * 导致 780 条里有 315 条被误判成「没有日期」。
+   *   ...-1209 (5)     空格+括号
+   *   ...-1209-(5)     短横+括号
+   *   ...-1209-3       短横+数字
+   *   ...-1209         纯结尾
+   *
+   * 为什么必须取「最后一个」合法 MMDD：
+   *   xb-LUNA_单曲-流行-剪辑制作-yay-恋曲1990-1209 (3)
+   *   这里的 1990 是歌名「恋曲1990」的一部分，1209 才是日期。
+   *   取第一个会得到 1990 年。
+   *
+   * @param {string} name 素材名称
+   * @param {string} year 年份，默认取当前年（素材名只有月日）
+   * @returns {string} YYYY-MM-DD，解析不到返回 ""
+   */
+  function dateFromName(name, year) {
+    var s = String(name == null ? "" : name);
+    var y = year || String(new Date().getFullYear());
+    var last = "";
+
+    /* 6 位格式：MMDDNN（如 113001 = 11月30日 第01条、120405 = 12月4日 第05条）。
+       必须先匹配、并且能覆盖掉后面的 4 位匹配，否则 113001 会被切成
+       1130（非法月）/ 3001（非法日）导致整条丢失。 */
+    var re6 = /(?<![0-9])(\d{2})(\d{2})(\d{2})(?![0-9])/g;
+    var m6;
+    while ((m6 = re6.exec(s)) !== null) {
+      var m6mm = parseInt(m6[1], 10), m6dd = parseInt(m6[2], 10);
+      if (m6mm >= 1 && m6mm <= 12 && m6dd >= 1 && m6dd <= 31) {
+        last = y + "-" + m6[1] + "-" + m6[2];
+      }
+    }
+    if (last) return last;
+
+    /* 4 位格式：MMDD，四种写法都覆盖
+         ...-1209 (5)   /  ...-1209-(5)  /  ...-1209-3  /  ...-1209
+       必须取最后一个合法值：恋曲1990-1209 里 1990 是歌名，1209 才是日期。 */
+    var re4 = /(?<![0-9])(\d{2})(\d{2})(?![0-9])/g;
+    var m;
+    while ((m = re4.exec(s)) !== null) {
+      var mm = parseInt(m[1], 10), dd = parseInt(m[2], 10);
+      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+        last = y + "-" + m[1] + "-" + m[2];
+      }
+    }
+    return last;
+  }
+
+  /**
    * 解析文本，返回 { ok, error, dates, groups, totalRows, mode }
    * mode: 'new'（新过审素材，按审核日期分桶）| 'history'（历史素材，单一列表）
    */
@@ -260,13 +311,22 @@ window.MRDataParser = (function () {
       var cid = (cells[iCid] || "").trim();
       if (!name && !cid) continue;
       totalRows++;
-      // 日期优先取独立的日期列；若是审核状态列则从里面提取 approved 日期
+      /* 两个日期含义完全不同，不能混用：
+       *   key（桶名）      = 这批素材的「拉取/上传日」，用户选的那天。整份文件归入同一桶。
+       *   row.reviewDate   = 素材自己的「创建时间」，来自素材名末尾的 MMDD。
+       *
+       * 2026-12-10 修正：原先 reviewDate 直接取 CSV 的「审核状态更新日期」列，
+       * 而那一列每行都是同一个拉取日，表格里就变成一列全一样的 12-10。
+       * 用户要的是「12-10 这一批里，各素材分别是哪天创建的」——所以才需要从名字解析。
+       * 名称里解析不到时才回落到列值 / 拉取日。 */
       var rawDate = iDate !== -1 ? (cells[iDate] || "") : "";
-      var date = normalizeDate(rawDate, "");
-      if (!date && iDate !== -1 && norm(headers[iDate]) === norm("审核状态")) {
-        date = dateFromStatus(rawDate);
+      var colDate = normalizeDate(rawDate, "");
+      if (!colDate && iDate !== -1 && norm(headers[iDate]) === norm("审核状态")) {
+        colDate = dateFromStatus(rawDate);
       }
-      if (!date && mode !== "history") date = fallbackDate || "";
+      // 素材创建日：优先名称解析，取不到才用列里的日期
+      var nameDate = dateFromName(name, fallbackDate ? String(fallbackDate).slice(0, 4) : "");
+      var date = nameDate || colDate || fallbackDate || "";
       if (!date) date = fallbackDate || "2026-11-25";
 
       var row = {
@@ -278,8 +338,9 @@ window.MRDataParser = (function () {
             ? (cells[iDir] || "").trim()
             : window.Utils.directionFromName(name))
       };
-      // 新过审素材：整份导入文件统一归入用户选择的上传日期（fallbackDate），
-      // 不按文件内审核状态日期拆分；原始审核日期仍保留在 row.reviewDate 供名单维度展示。
+      /* 分桶只按「拉取日」，绝不按素材创建日拆开。
+       * 用户的原话：「我今天拉出的是 12.10 新过审的素材，那就在 12.10 显示筛选出去重素材就行了，
+       * 这批素材有些创建日期是前几天的」。整份文件就是一整批，混着几天创建的很正常。 */
       var key = mode === "history" ? "__history__" : (fallbackDate || date || "2026-11-25");
       if (!buckets[key]) { buckets[key] = []; dates[key] = true; }
       buckets[key].push(row);
