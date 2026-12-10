@@ -62,10 +62,17 @@
     dateSelect.value = currentDate;
 
     var record = MRStore.getData(currentDate);
+    // 去重基准的新鲜度：页面打开时加载的是上次导入时留下的基准，
+    // 真正的刷新发生在「解析并预览」那一刻（现拉）。这里只如实显示基准时间，
+    // 不让人误以为「打开页面就已经对过飞书」。
+    var lb = MRStore.liveBaseInfo ? MRStore.liveBaseInfo() : { live: false };
+    var baseNote = lb.live
+      ? " · 去重基准 " + lb.count + " 条（飞书，上次拉取 " + (lb.updatedAt || "—") + "，导入前会自动重拉）"
+      : " · ⚠ 去重基准 " + MRStore.dedupBaseCount() + " 条（旧快照；导入时会强制现拉，拉不到则中止）";
     document.getElementById("lastUpdated").textContent =
       "数据更新：" + (record.updatedAt || "—") + " · " + (record.source || "—") +
       (record.removedCount ? " · 去重剔除 " + record.removedCount + " 条" : "") +
-      " · 去重汇总名单 " + MRStore.dedupBaseCount() + " 条（飞书名单）";
+      baseNote;
     document.getElementById("deleteMrDateBtn").hidden = dates.length <= 1;
 
     ModuleRegistry.renderAll({ date: currentDate, record: record });
@@ -232,14 +239,68 @@
       dropZone.addEventListener("click", function (e) { e.stopPropagation(); });
     }
     r.parseBtn.addEventListener("click", function () { doParse("new"); });
+    // 重新拉一次飞书基准（正常情况下「解析」时已经现拉了，这里给人一个手动补拉的入口）
+    var refreshBtn = document.getElementById("mrRefreshBaseBtn");
+    if (refreshBtn) {
+      refreshBtn.addEventListener("click", function () {
+        refreshBase({ manual: true });
+      });
+    }
     r.confirmBtn.addEventListener("click", function () { doConfirm("new"); });
   })();
 
-  function doParse(which) {
+  /* ---------- 去重基准：导入前现拉 ---------- */
+  /**
+   * 每次都从飞书现拉一遍名单，成功才允许继续导入。
+   * 用户选定的口径：拉不到就中止，绝不拿旧基准硬导（12.10 那批重复的根因）。
+   */
+  function refreshBase(opts) {
+    opts = opts || {};
+    var btn = document.getElementById("mrRefreshBaseBtn");
+
+    if (!window.MRBaseApi || typeof MRBaseApi.refresh !== "function") {
+      return Promise.resolve({
+        ok: false,
+        error: "基准刷新模块未加载（mr-feishu-base-api.js）"
+      });
+    }
+
+    var label = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "拉取中…"; }
+
+    return MRBaseApi.refresh().then(function (res) {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = label || "刷新飞书基准";
+      }
+      if (res.ok && opts.manual) {
+        showToast("去重基准已刷新：" + res.count + " 条（更新于 " + (res.updatedAt || "—") + "）");
+        render();
+      }
+      return res;
+    });
+  }
+
+  async function doParse(which) {
     activeModal = which;
     var r = modalRefs();
     var text = activeTab === "upload" ? uploadedText : r.pasteArea.value;
     if (!text || !text.trim()) { showToast("请先上传 CSV 文件或粘贴表格内容", true); return; }
+
+    // 第一步永远是「现拉基准」：基准没拿到就不解析，避免算出错误的净新增。
+    r.parseBtn.disabled = true;
+    r.parseBtn.textContent = "正在拉取飞书名单…";
+    var baseRes = await refreshBase();
+    r.parseBtn.disabled = false;
+    r.parseBtn.textContent = "解析并预览";
+    if (!baseRes.ok) {
+      pending = null;
+      r.confirmBtn.disabled = true;
+      r.preview.hidden = true;
+      showToast("去重基准刷新失败，已中止导入：" + baseRes.error, true, true);
+      return;
+    }
+
     var result = MRDataParser.build(text, r.dateInput.value, "new");
     if (!result.ok) {
       pending = null; r.confirmBtn.disabled = true; r.preview.hidden = true;
@@ -304,7 +365,9 @@
       "原始 " + result.totalRows + " 行" +
       (errorDropped ? "，剔除测试用错误素材 " + errorDropped + " 行" : "") +
       (selfDupTotal ? "，表内重复 " + selfDupTotal + " 行" : "") +
-      "，与飞书每日过审素材名单（" + MRStore.dedupBaseCount() + " 条）去重剔除 " + removedTotal + " 行，保留 " + (result.totalRows - removedTotal - errorDropped - selfDupTotal) + " 行" +
+      "，与飞书每日过审素材名单（" + MRStore.dedupBaseCount() + " 条，刚拉取于 " +
+      (baseRes.updatedAt || "—") + "）去重剔除 " + removedTotal + " 行，保留 " +
+      (result.totalRows - removedTotal - errorDropped - selfDupTotal) + " 行" +
       (firstKey && MRStore.hasDate(firstKey) ? "。注意：该日期已有数据，确认后将覆盖。" : "") +
       " 确认后实时同步到云端。";
     r.preview.hidden = false;
