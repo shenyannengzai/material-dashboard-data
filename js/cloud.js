@@ -801,19 +801,15 @@ window.Cloud = (function () {
 
     // 本地模式：只加载快照（本地→远端），完全不碰云端数据库
     if (LOCAL_MODE) {
+      // 2026-12-10 切页卡顿修正：
+      // 原先 applySnapshot() 已经把三份数据加载 + 合并 + 写仓库做完了，
+      // 下面又 waitRemote + load×3 + applySnapshotData 再来一遍。
+      // fetch 有 promise 缓存不会重复下载，但 mergeRecords + Store.replaceAll
+      // 会把几百 KB 的 localStorage 整个重写一次，每次切页都白付几百毫秒。
+      // applySnapshot 内部已经 await 了全部加载，这里直接取状态即可。
       await applySnapshot(function () {
         var st0 = snapStatus(); setStatus(st0.kind, st0.message, true);
       });
-      // 远端可能比本地慢：等它加载结束再定状态，否则徽标会停在「静态快照」
-      if (window.Snapshot && typeof window.Snapshot.waitRemote === "function") {
-        try {
-          await window.Snapshot.waitRemote();
-          var rDaily = await window.Snapshot.loadDaily();
-          var rReview = await window.Snapshot.loadReview();
-          var rBw = await window.Snapshot.loadBiweekly();
-          applySnapshotData(rDaily, rReview, rBw);
-        } catch (e) { /* 远端不可用则保持本地快照 */ }
-      }
       var stLocal = snapStatus();
       setStatus(stLocal.kind, stLocal.message, true);
       return { error: "", local: true, snapshot: snapshotAny() };

@@ -1459,6 +1459,24 @@
     renderGroupRules();
   }
 
+  /**
+   * 合并同一帧内的重复渲染（2026-12-10 切页卡顿修正）。
+   *
+   * 页面加载时有四个地方会调 render()：初始、规则加载完成、方向聚合完成、
+   * 云/快照数据加载完成。它们往往挤在同几十毫秒内，而每次 render 都要把
+   * 37 天数据重新聚合一遍并重绘所有表格 —— 切页时「卡一下」主要就是这里。
+   * 用 rAF 合并：同一帧内无论调几次，只画最后一次。
+   */
+  var renderPending = false;
+  function scheduleRender() {
+    if (renderPending) return;
+    renderPending = true;
+    (window.requestAnimationFrame || function (fn) { setTimeout(fn, 16); })(function () {
+      renderPending = false;
+      render();
+    });
+  }
+
   function render() {
     var dates = window.Store ? window.Store.getDates() : [];
     if (!dates.length) { renderEmpty(); return; }
@@ -1816,7 +1834,7 @@
     if (syncBadgeText) {
       syncBadgeText.textContent = { local: "仅本地", cloud: "实时共享", syncing: "同步中", error: "同步异常", snapshot: "静态快照", live: "实时数据", publishing: "同步上线中" }[kind] || "实时共享";
     }
-    if (status.dataChanged) render();
+    if (status.dataChanged) scheduleRender();
   }
 
   /* 支持 URL 指定初始维度：?grain=week|month|day
@@ -1831,17 +1849,19 @@
     if (lab) lab.textContent = grainLabelText();
   })();
 
+  // 四处触发统一走 scheduleRender，同一帧内只画一次。
+  // 初始这次保持同步 render()：首屏必须立刻有内容，不能等到下一帧。
   render();
   // 规则加载完成后用统一口径重渲染（展示维度不变）
-  if (window.RuleEngine) window.RuleEngine.onChange(render);
+  if (window.RuleEngine) window.RuleEngine.onChange(scheduleRender);
   // 全量底表方向聚合加载后重渲染分方向表（合计改为全日总消耗）
   if (window.DirectionAgg) {
-    window.DirectionAgg.onChange(render);
-    window.DirectionAgg.load().then(function () { render(); });
+    window.DirectionAgg.onChange(scheduleRender);
+    window.DirectionAgg.load().then(scheduleRender);
   }
   if (window.Cloud) {
     window.Cloud.bootstrap(onCloudChange).then(function (result) {
-      render();
+      scheduleRender();
       if (result && result.error) {
         showToast("数据加载失败：" + result.error + "。当前显示本机数据。", true);
       }
