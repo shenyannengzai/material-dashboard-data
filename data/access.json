@@ -1,22 +1,6 @@
 {
   "version": 1,
   "admin": "2165262649b4080e475c1f6b7787c940815fa0d1aefbe08f5fb1933ac5933a4b",
-  "entries": [
-    {
-      "id": "AC-QZPH56",
-      "active": true,
-      "approved_at": "2026-12-07 04:00:46"
-    },
-    {
-      "id": "AC-ZEMWZN",
-      "active": true,
-      "approved_at": "2026-12-07 04:00:50"
-    },
-    {
-      "id": "AC-VJCY68",
-      "active": true,
-      "approved_at": "2026-12-09 06:27:53"
-    }
-  ],
-  "updated_at": "2026-12-09 06:27:53"
+  "entries": [],
+  "updated_at": "2026-12-06 23:33:22"
 }
