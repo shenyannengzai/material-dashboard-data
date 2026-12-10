@@ -176,8 +176,34 @@
       var m = String(window.location.pathname || "").match(/\/([^\/?#]+\.html)$/i);
       name = m ? m[1] : "index.html";
     }
-    if (publicOnly) return PUBLIC_ORIGIN + "/" + name;
-    return PUBLIC_ORIGIN + "/" + name + "?sharecode=" + encodeURIComponent(shareCode);
+    /* 2026-12-10 新增资产版本参数：
+     * GitHub Pages 对 html/js 一律下发 cache-control: max-age=600，而 html 与 js
+     * 的 URL 是固定的，无法像数据那样靠 ?v=版本号失效。改了 js 后，别人点旧链接
+     * 打到的还是自己浏览器缓存里的旧脚本 —— 表现就是「我改了，他打开还是老的」，
+     * 而且等 10 分钟也未必好（浏览器可能压根不发请求）。
+     * 把资产版本（assetVersion，由页面在 script 标签上声明）拼进分享链接：
+     * 版本一变链接就变，浏览器视为新 URL，必然重新拉取。
+     * 这样「复制分享链接」出去的永远是当前这一版的地址，不需要教人清缓存。 */
+    var ver = readAssetVersion();
+    var tail = publicOnly ? "" : "?sharecode=" + encodeURIComponent(shareCode);
+    if (ver) tail += (tail ? "&" : "?") + "av=" + encodeURIComponent(ver);
+    return PUBLIC_ORIGIN + "/" + name + tail;
+  }
+
+  /** 读取页面声明的资产版本：优先 <meta name="asset-version">，其次主脚本自身的 ?v= */
+  function readAssetVersion() {
+    try {
+      var meta = document.querySelector('meta[name="asset-version"]');
+      if (meta && meta.getAttribute("content")) return meta.getAttribute("content");
+      // 没有显式声明时，用页面里最大的 ?v= 值当版本（间接反映这一版的新旧）
+      var max = 0;
+      Array.prototype.forEach.call(document.querySelectorAll("script[src], link[href]"), function (n) {
+        var url = n.getAttribute("src") || n.getAttribute("href") || "";
+        var m = url.match(/[?&]v=(\d+)/);
+        if (m) max = Math.max(max, parseInt(m[1], 10) || 0);
+      });
+      return max ? "v" + max : "";
+    } catch (e) { return ""; }
   }
 
   function toast(msg, isError) {
@@ -306,12 +332,56 @@
     }
   }
 
+  /* ---------- 本机脚本版本自检（解决「改了 js，别人打开还是老页面」）----------
+
+   GitHub Pages 对 html/js 下发 cache-control: max-age=600，而这两类文件的 URL 是
+   固定的，没法像数据那样用 ?v= 让 CDN 失效。改完 js 之后，访客浏览器里留着的旧
+   副本可能很久都不更新——他看到的还是旧表头、旧规则，而我们这边查数据全都正常。
+
+   这里不指望用户去清缓存，改成页面自己发现「我这版脚本比服务器旧」时主动刷新：
+     1) 每个页面在 <html data-asset-ver="…"> 上声明本版脚本版本（构建时写死）；
+     2) 打开时用一个带唯一参数的请求取 data/asset-version.json（CDN 缓存不生效）；
+     3) 服务器版本更新 → location.replace 强制重载一次（带 ?av= 参数绕过缓存）。
+
+   只刷一次：用 sessionStorage 记住已刷过的目标版本，避免 CDN 尚未回源时无限刷新。 */
+  var ASSET_VER_URL = "data/asset-version.json";
+  var ASSET_VER_KEY = "wb_asset_ver_switched";
+
+  function localAssetVer() {
+    try {
+      return document.documentElement.getAttribute("data-asset-ver") || "";
+    } catch (e) { return ""; }
+  }
+
+  function checkAssetVersion() {
+    var mine = localAssetVer();
+    if (!mine) return;                       // 页面没声明就不管，避免误刷
+    var url = ASSET_VER_URL + "?_t=" + Date.now();
+    fetch(url, { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        var latest = data && data.version;
+        if (!latest || latest === mine) return;
+        // 只在服务器版本比本机新时才刷（版本号是 YYYYMMDDHHmmss，可直接比大小）
+        if (String(latest) <= String(mine)) return;
+        var switched = "";
+        try { switched = sessionStorage.getItem(ASSET_VER_KEY) || ""; } catch (e) {}
+        if (switched === String(latest)) return;  // 这一版已经刷过一次，别再刷
+        try { sessionStorage.setItem(ASSET_VER_KEY, String(latest)); } catch (e) {}
+        var u = new URL(window.location.href);
+        u.searchParams.set("av", String(latest));
+        window.location.replace(u.toString());
+      })
+      .catch(function () { /* 取不到就算了，正常渲染 */ });
+  }
+
   function init() {
     patchNavLinks();
     bindSidebarAccordion();
     syncActiveSidebarGroup();
     scrollActiveIntoView();
     bindCopyButtons();
+    checkAssetVersion();
     // 字体/图标加载完后尺寸可能变化，再校正一次（此时无平滑动画，不产生跳动）
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(scrollActiveIntoView).catch(function () {});
