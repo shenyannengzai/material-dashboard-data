@@ -662,21 +662,51 @@ window.AutoPublish = (function () {
           Object.keys(data.biweekly).length;
         if (!total) throw new Error("本机没有可发布的数据");
 
-        // 取当前文件 sha，并把远端已有的数据读出来做合并基础
-        return gh("GET", API + "?ref=main").then(function (res) {
-          if (res.status === 401 || res.status === 403) throw new Error("令牌无写入权限");
-          if (res.status === 404) return { sha: null, prev: null };
-          if (!res.ok) throw new Error("读取远端失败（HTTP " + res.status + "）");
-          return res.json().then(function (file) {
-            var prev = null;
-            if (file && file.content) {
-              try {
-                var text = b64decodeUtf8(file.content);
-                var m = text.match(/window\.__SNAPSHOT__=([\s\S]*?);?\s*$/);
-                if (m) prev = JSON.parse(m[1]);
-              } catch (e) { prev = null; }
+        // 取当前文件 sha，并把远端已有的数据读出来做合并基础。
+        //
+        // 2026-12-10 修的关键错位：合并基础必须取 **data/snap.js**（页面真正读的那份），
+        // 而不是仓库根目录的 snap.js。
+        //
+        // 事故经过：在「新过审」页导入素材后，本页没加载 DirectionAgg，
+        // buildSnapshot() 的 directionAgg 是 {}，于是走「本机为空 → 沿用远端」分支；
+        // 但远端取的是根目录那份，它早先已被同样流程写成空 directionAgg。
+        // 结果：空 + 空 = 空，把 data/snap.js 里正确的 37 天方向聚合覆盖成 0 天，
+        // 项目概览的涨跌归因因此整块消失（directionAgg 缺日即不做归因，不退化以免误导）。
+        //
+        // 现在两者都读，优先 data/snap.js，取不到再回落根目录。
+        var readPrev = function (url) {
+          return gh("GET", url + "?ref=main").then(function (res) {
+            if (res.status === 401 || res.status === 403) throw new Error("令牌无写入权限");
+            if (res.status === 404) return { sha: null, prev: null };
+            if (!res.ok) return null;
+            return res.json().then(function (file) {
+              var prev = null;
+              if (file && file.content) {
+                try {
+                  var text = b64decodeUtf8(file.content);
+                  var m = text.match(/window\.__SNAPSHOT__=([\s\S]*?);?\s*$/);
+                  if (m) prev = JSON.parse(m[1]);
+                } catch (e) { prev = null; }
+              }
+              return { sha: file && file.sha, prev: prev };
+            });
+          }).catch(function () { return null; });
+        };
+
+        var hasAgg = function (o) {
+          return Boolean(o && o.directionAgg && Object.keys(o.directionAgg).length);
+        };
+
+        return readPrev(API_DATA).then(function (main) {
+          if (main === null) throw new Error("读取远端失败");
+          if (hasAgg(main.prev)) return main;
+          // data/snap.js 里没有方向聚合（历史污染或首次推送），再看根目录有没有
+          return readPrev(API).then(function (root) {
+            if (root && hasAgg(root.prev)) {
+              // sha 必须用 data/snap.js 自己的，否则提交会 409
+              return { sha: main.sha, prev: root.prev };
             }
-            return { sha: file && file.sha, prev: prev };
+            return main;
           });
         }).then(function (file) {
           // 关键：本页没加载的仓库（比如概览页没有新过审/双周仓库）必须沿用远端旧数据，
@@ -686,10 +716,21 @@ window.AutoPublish = (function () {
             ["daily", "review", "biweekly"].forEach(function (k) {
               if (!avail[k] && file.prev[k]) data[k] = file.prev[k];
             });
-            // 方向聚合：本页若没加载 DirectionAgg（或加载为空），沿用远端，避免清空
+            // 方向聚合：本页若没加载 DirectionAgg（或加载为空），沿用远端，避免清空。
+            //
+            // 2026-12-10 补强：这里原来只判断「本机为空就沿用远端」，
+            // 但没防住「本机为空、远端也为空」的死循环——一旦远端被写成空，
+            // 之后每次推送都维持空，永远恢复不了。现在再退一步：
+            // 远端也空时，补拉站点自带的 data/direction-agg.json 兜底。
+            // 它由 build_direction_agg.py 生成、随站点发布，是最后一道可信来源。
             if (!avail.directionAgg || !Object.keys(data.directionAgg || {}).length) {
-              if (file.prev.directionAgg) data.directionAgg = file.prev.directionAgg;
-            } else if (file.prev.directionAgg) {
+              if (file.prev.directionAgg && Object.keys(file.prev.directionAgg).length) {
+                data.directionAgg = file.prev.directionAgg;
+              } else {
+                // 远端与根目录都空：标记待兜底，稍后用站点 data/direction-agg.json 补
+                data._needAggFallback = true;
+              }
+            } else if (file.prev.directionAgg && Object.keys(file.prev.directionAgg).length) {
               // 两边都有：以本机为准逐日覆盖，远端已有的其他日期保留
               var merged = {};
               Object.keys(file.prev.directionAgg).forEach(function (d) {
@@ -713,6 +754,26 @@ window.AutoPublish = (function () {
           }
           delete data._avail;
 
+          // 兜底：远端与本机都没有方向聚合时，取站点自带的 data/direction-agg.json。
+          // 没有这一步，只会在「本页没加载 DirectionAgg + 远端已被污染为空」时
+          // 把空值一路推下去，涨跌归因永久性消失。
+          var needFallback = data._needAggFallback;
+          delete data._needAggFallback;
+          var withFallback = needFallback
+            ? fetchLocalJSON("data/direction-agg.json", null).then(function (obj) {
+                var dates = obj && obj.dates && typeof obj.dates === "object" ? obj.dates : obj;
+                if (dates && Object.keys(dates).length) {
+                  data.directionAgg = dates;
+                  emit("publishing", "方向聚合缺失，已用站点底表补齐 " +
+                    Object.keys(dates).length + " 天");
+                } else {
+                  data.directionAgg = {};
+                }
+                return data;
+              })
+            : Promise.resolve(data);
+
+          return withFallback.then(function (data) {
           var payload = "window.__SNAPSHOT__=" + JSON.stringify(data) + ";\n";
           if (file.prev) {
             // 只比实际数据，忽略 version / generated_at（每次都不同），避免无意义的重复提交
@@ -753,6 +814,7 @@ window.AutoPublish = (function () {
             .then(function () {
               return { ok: true, pushed: true, data: data };
             });
+          });
         });
       })
       .then(function (result) {
@@ -837,6 +899,21 @@ window.AutoPublish = (function () {
     // 只有这样，「已经贴过令牌的老机器」换端口才不用再贴一次。
     hydrateTokenFromCookie();
     mirrorTokenToCookie();
+
+    /* 主动把方向聚合读进内存（2026-12-10 新增）。
+     *
+     * 为什么必须由 here 触发：DirectionAgg 是懒加载的，只有概览/TOP20/周期页
+     * 会在自己的渲染流程里调 load()。「新过审」页虽然现在也引入了该模块，
+     * 但它的渲染不碰方向数据，不主动 load() 的话 getAll() 仍是 {}，
+     * 推送时又会走「本机为空」分支。
+     *
+     * 失败不阻断：拿不到就用远端或站点兜底文件，安全性由 pushOnce 里的
+     * 三层保护保证（见那里的注释）。 */
+    if (window.DirectionAgg && typeof window.DirectionAgg.load === "function") {
+      try {
+        window.DirectionAgg.load().catch(function () { /* 忽略 */ });
+      } catch (e) { /* 忽略 */ }
+    }
 
     /* 进页面不再自检弹窗（2026-12-08 用户要求）。
      *
