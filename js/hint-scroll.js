@@ -8,9 +8,10 @@
  * 最后一列，只差横向滚 1200px，但没人会想到去滚，也没人会知道要滚。
  *
  * 做法：任何一个 overflow-x 能滚的容器，只要内容真的溢出了，就给它挂上
- *   1. 右侧渐隐遮罩（内容被切掉的视觉暗示）
- *   2. 底部一条「← 左右拖动查看更多成员 →」提示（滚到尽头自动消失）
- * 滚到头、或者本来就不用滚，两者都自动隐藏，不制造多余噪音。
+ *   底部一条「← 左右拖动查看更多成员 →」提示（滚到尽头自动消失）。
+ * 2026-12-11：取消原先的右侧渐隐遮罩——横向滚动时它会盖住右缘那一列
+ * 的数字（「金雯」和「刘宇浪」中间列被虚化），改为只用底部提示条引导。
+ * 滚到头、或者本来就不用滚，提示自动隐藏，不制造多余噪音。
  *
  * 只依赖 DOM，不改任何业务逻辑；容器是动态渲染的，所以用 MutationObserver
  * 盯着新增的 .mx-wrap / .table-wrap 自动补挂。
@@ -27,15 +28,6 @@
   function attach(box) {
     if (!box || box.__hintAttached) return;
     box.__hintAttached = true;
-
-    // 遮罩与提示都挂在同一个定位父级里，避免影响表格布局
-    if (getComputedStyle(box).position === "static") box.style.position = "relative";
-
-    var shade = document.createElement("div");
-    shade.className = "hx-shade";
-    shade.setAttribute("aria-hidden", "true");
-
-    box.appendChild(shade);
 
     /* 提示条不能直接插在 box 后面——分组表的 DOM 是
        「.mx-wrap（表格本体）」紧接「.source-body（口径说明）」，
@@ -63,10 +55,9 @@
 
     function update() {
       var overflow = box.scrollWidth - box.clientWidth;
-      if (overflow <= 2) {           // 不需要横向滚动：提示全部撤掉
+      if (overflow <= 2) {           // 不需要横向滚动：提示撤掉
         box.classList.remove("hx-can-left", "hx-can-right");
         bar.hidden = true;
-        shade.style.opacity = "0";
         return;
       }
       bar.hidden = false;
@@ -75,8 +66,6 @@
       var atRight = left >= overflow - 2;
       box.classList.toggle("hx-can-left", !atLeft);
       box.classList.toggle("hx-can-right", !atRight);
-      // 右侧还有内容才压渐隐；滚到头就不压，避免遮住最后一列
-      shade.style.opacity = atRight ? "0" : "1";
       bar.classList.toggle("hx-at-start", atLeft);
       bar.classList.toggle("hx-at-end", atRight);
     }
