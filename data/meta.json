@@ -1,1 +1,14 @@
-{"version":"20261210014039","generated_at":"2026-12-10 09:40:39","source":"local","detail":"full","remote":"","counts":{"daily_dates":37,"review_dates":11,"biweekly_periods":1,"rules":53,"charts":10}}
+{
+  "version": "20261210014843",
+  "generated_at": "2026-12-10 09:48:33",
+  "source": "dashboard",
+  "detail": "full",
+  "remote": "",
+  "counts": {
+    "daily_dates": 37,
+    "review_dates": 13,
+    "biweekly_periods": 0,
+    "rules": 53,
+    "charts": 10
+  }
+}
