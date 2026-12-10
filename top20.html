@@ -20,7 +20,10 @@
   var de = document.documentElement;
   function open() {
     de.classList.remove("access-checking");
-    if (de.className.indexOf("access-granted") === -1) de.className += " access-verified access-granted";
+    // 用 classList 而不是字符串拼接：旧 js 缓存反扑会把这个函数反复触发，
+    // 拼接写法会让 "access-verified" 越积越多（实测出现 access-verified access-verified）。
+    de.classList.add("access-verified");
+    de.classList.add("access-granted");
     var g = document.getElementById("accessGate");
     if (g) { g.hidden = true; g.style.display = "none"; }
   }
