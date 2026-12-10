@@ -1,0 +1,224 @@
+/**
+ * 应用外壳导航（2026-12-10）
+ *
+ * 背景：原来 11 个功能各是一个独立 html，点导航整页重载，
+ * 顶栏/侧边栏跟着重画，肉眼就是「跳一下」。
+ *
+ * 现在：index.html 是唯一外壳，顶栏+侧边栏固定不动，
+ * 内容区用 iframe 承载各功能页（懒加载 + 缓存），切回已打开的功能是瞬时的。
+ * 每个功能页代码一行不动，历史链路（快照/localStorage/分享码）全部保留。
+ */
+(function () {
+  "use strict";
+
+  var framesHost = document.getElementById("shellFrames");
+  var loading = document.getElementById("shellLoading");
+  var moduleLabel = document.getElementById("shellModuleLabel");
+  if (!framesHost) return;
+
+  var DEFAULT_PAGE = "project-summary.html";
+  var SC_KEY = "wb_dashboard_sharecode_v1";
+  var NAV_KEY = "wb_dashboard_nav_open_v1";
+
+  /** 入口页重定向到主看板（index.html 现在是对外统一入口） */
+  function normalize(href) {
+    var p = String(href || "").split("?")[0].split("#")[0];
+    if (!p || p === "index.html") return DEFAULT_PAGE;
+    return p;
+  }
+
+  function shareCode() {
+    var m = window.location.search.match(/[?&]sharecode=([^&#]+)/i);
+    if (m) {
+      try { localStorage.setItem(SC_KEY, decodeURIComponent(m[1])); } catch (e) {}
+      return decodeURIComponent(m[1]);
+    }
+    try {
+      var saved = localStorage.getItem(SC_KEY);
+      if (saved) return saved;
+    } catch (e) {}
+    return "BTK6CYLEX7";
+  }
+
+  function currentFromUrl() {
+    var m = window.location.search.match(/[?&]page=([^&#]+)/i);
+    return normalize(m ? decodeURIComponent(m[1]) : DEFAULT_PAGE);
+  }
+
+  function labelOf(link) {
+    if (!link) return "数据概览";
+    return (link.textContent || "").replace(/\s+/g, " ").trim() || "数据概览";
+  }
+
+  // iframe 内要藏掉功能页自带的顶栏/侧栏/页脚，只留内容；
+  // 同源，直接往 iframe 文档注入样式即可，不用改任何功能页。
+  var EMBED_CSS = "" +
+    ".topbar,.sidebar,.footer,#toast,.access-gate-overlay{display:none!important}" +
+    ".app-body{padding-left:0!important;display:block!important}" +
+    ".main{margin:0!important;padding:18px 24px 32px!important;max-width:none!important}" +
+    "html,body{overflow:auto!important}";
+
+  var cache = {};       // page -> { frame, ready }
+  var activePage = "";
+
+  function updateNav(page) {
+    var links = document.querySelectorAll("a.side-link[href]");
+    var activeLink = null;
+    Array.prototype.forEach.call(links, function (a) {
+      var hit = normalize(a.getAttribute("href")) === page;
+      a.classList.toggle("side-link-active", hit);
+      if (hit) activeLink = a;
+    });
+    if (moduleLabel) moduleLabel.textContent = labelOf(activeLink);
+
+    // 当前功能所属模块恒展开（与首屏防跳脚本同一套结构）
+    var group = activeLink && activeLink.closest ? activeLink.closest(".side-module-group") : null;
+    if (!group) return;
+    var nav = group.querySelector(".side-nav.side-subnav");
+    var btn = group.querySelector(".side-module-toggle-head");
+    if (nav) {
+      nav.hidden = false;
+      nav.style.transition = "";
+    }
+    group.classList.add("side-module-open");
+    if (btn) btn.setAttribute("aria-expanded", "true");
+  }
+
+  function decorate(frame, page) {
+    var d;
+    try { d = frame.contentDocument; } catch (e) { return; }
+    if (!d) return;
+    var style = d.createElement("style");
+    style.setAttribute("data-shell-embed", "1");
+    style.textContent = EMBED_CSS;
+    (d.head || d.documentElement).appendChild(style);
+
+    // iframe 内的站内链接交回外壳处理，避免在内容区里再整页跳转
+    Array.prototype.forEach.call(d.querySelectorAll('a[href$=".html"],a[href*=".html?"]'), function (a) {
+      var href = a.getAttribute("href") || "";
+      if (/^(https?:|#)/i.test(href)) return;
+      a.addEventListener("click", function (e) {
+        e.preventDefault();
+        navigate(href, true);
+      });
+    });
+  }
+
+  function makeFrame(page) {
+    var wrap = document.createElement("div");
+    wrap.className = "shell-frame";
+    wrap.setAttribute("data-page", page);
+    wrap.hidden = page !== activePage;
+
+    var frame = document.createElement("iframe");
+    frame.setAttribute("title", labelOf(document.querySelector('a.side-link[href="' + page + '"]')));
+    frame.setAttribute("scrolling", "yes");
+    frame.src = page + "?sharecode=" + encodeURIComponent(shareCode()) + "&embed=1";
+
+    var entry = { wrap: wrap, frame: frame, ready: false };
+    cache[page] = entry;
+
+    frame.addEventListener("load", function () {
+      entry.ready = true;
+      decorate(frame, page);
+      if (page === activePage) {
+        if (loading) loading.hidden = true;
+        wrap.hidden = false;
+      }
+    });
+
+    wrap.appendChild(frame);
+    framesHost.appendChild(wrap);
+    return entry;
+  }
+
+  function navigate(href, push) {
+    var page = normalize(href);
+    if (!page || !/\.html$/i.test(page)) return;
+    if (page === activePage) return;
+
+    activePage = page;
+    updateNav(page);
+
+    // 记录当前功能到 URL：刷新、复制地址都能回到这一页
+    if (push) {
+      try {
+        var u = new URL(window.location.href);
+        u.searchParams.set("page", page);
+        history.pushState({ page: page }, "", u.pathname + u.search + u.hash);
+      } catch (e) { /* 老浏览器忽略 */ }
+    }
+
+    var anyReady = false;
+    Array.prototype.forEach.call(framesHost.children, function (el) {
+      var p = el.getAttribute("data-page");
+      var entry = cache[p];
+      var show = p === page;
+      el.hidden = !show;
+      if (show && entry && entry.ready) anyReady = true;
+    });
+
+    var target = cache[page];
+    if (!target) {
+      if (loading) loading.hidden = false;
+      makeFrame(page);
+    } else if (!anyReady) {
+      if (loading) loading.hidden = false;
+    } else if (loading) {
+      loading.hidden = true;
+    }
+  }
+
+  function bindNav() {
+    Array.prototype.forEach.call(document.querySelectorAll("a.side-link[href]"), function (a) {
+      a.addEventListener("click", function (e) {
+        var href = a.getAttribute("href") || "";
+        if (!/\.html/.test(href) || /^https?:/i.test(href)) return;
+        e.preventDefault();
+        navigate(href, true);
+      });
+    });
+  }
+
+  // 外壳顶栏的分享按钮：复制「外壳 + 当前功能」，而不是 iframe 内的独立页
+  function bindShellShare() {
+    var btn = document.querySelector('[data-copy-share]');
+    if (!btn) return;
+    btn.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      var m = String(window.location.pathname || "").match(/\/([^\/?#]+\.html)$/i);
+      var base = window.location.origin + (m ? m[0].replace(m[1], "") : "/");
+      var link = base + "index.html?page=" + encodeURIComponent(activePage) +
+        "&sharecode=" + encodeURIComponent(shareCode());
+      var done = function () {
+        if (window.Toast && window.Toast.show) window.Toast.show("已复制当前功能链接，粘贴到飞书即可分享");
+        else btn.textContent = "已复制";
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link).then(done, function () { done(); });
+      } else {
+        var ta = document.createElement("textarea");
+        ta.value = link; document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy"); } catch (err) {}
+        document.body.removeChild(ta);
+        done();
+      }
+    }, true);
+  }
+
+  window.addEventListener("popstate", function () {
+    navigate(currentFromUrl(), false);
+  });
+
+  // 同步执行：在首屏防跳脚本的 DOMContentLoaded 回调之前就把 active 定好，
+  // 避免「先画默认态再切」的闪烁。
+  bindNav();
+  bindShellShare();
+  navigate(currentFromUrl(), false);
+
+  window.Shell = {
+    navigate: function (page) { navigate(page, true); },
+    current: function () { return activePage; }
+  };
+})();
