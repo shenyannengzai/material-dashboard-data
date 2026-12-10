@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-asset-ver="e470b74c21e4" lang="zh-CN">
+<html data-asset-ver="104b7c527566" lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -11,7 +11,31 @@
       window.location.replace(target);
     })();
   </script>
-  <script src="js/access-gate.js?v=10"></script>
+  <!-- 权限门关闭（2026-12-10）：必须内联，不能只靠 js 文件。
+       访问者的浏览器可能还缓存着旧的 access-gate.js（里面会加 access-checking
+       把整页 hidden），只改 js 内容对他无效。这段内联脚本在外部脚本之前执行，
+       先把隐藏类摘掉并标为已授权，保证老缓存也能立刻看到内容。 -->
+  <script>
+(function () {
+  var m = "off";
+  try {
+    var a = document.documentElement.getAttribute("data-access-gate");
+    if (a) m = a;
+  } catch (e) {}
+  if (m !== "off") return;
+  var de = document.documentElement;
+  de.classList.remove("access-checking");
+  de.className += " access-verified access-granted";
+  // 门禁元素（若已被解析出来）一并藏掉，避免闪一下申请表单
+  function hideGate() {
+    var g = document.getElementById("accessGate");
+    if (g) { g.hidden = true; g.style.display = "none"; }
+  }
+  hideGate();
+  document.addEventListener("DOMContentLoaded", hideGate);
+})();
+  </script>
+  <script src="js/access-gate.js?v=11"></script>
   <!-- 首屏防跳：在首次绘制前定好侧边栏展开状态（不依赖外部文件） -->
   <script>
 (function () {
