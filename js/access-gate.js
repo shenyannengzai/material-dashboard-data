@@ -12,6 +12,26 @@
  * 底层 JSON 数据文件本身是公开静态资源，无法在纯静态站点上做真正的内容加密。
  */
 (function () {
+  /* ---------- 全局放行开关（2026-12-10 按用户要求关闭权限门）----------
+   *
+   * 背景：线上 access.json 的 entries 是空名单，导致所有访客打开分享链接都停在
+   * 「申请查看权限」页——而门禁是靠 CSS 隐藏 <body> 全部内容的
+   * （html.access-checking body > *:not(#accessGate) { visibility:hidden }）。
+   * 用户看到的「没有 sky」「双周数据不对」其实是**根本没进入看板**，
+   * 页面被整块藏起来了，并不是数据或规则有问题。
+   *
+   * 用户选择：彻底关掉权限门——打开链接即可直接看，不再需要填表申请。
+   * 实现：默认 GATE_MODE = "off" 时直接解锁并返回，不加载名单、不显门禁。
+   * 想恢复审批制时把 GATE_MODE 改回 "on"（或给 <html> 加 data-access-gate="on"），
+   * 原有申请/审批/名单核对代码全部保留，未删除任何逻辑。
+   */
+  var GATE_MODE = "off";
+  try {
+    var __gateAttr = document.documentElement.getAttribute("data-access-gate");
+    if (__gateAttr) GATE_MODE = __gateAttr;
+  } catch (e) { /* 忽略 */ }
+  var GATE_OFF = GATE_MODE === "off";
+
   /** 本机预览识别：WorkBuddy 应用卡在本机以本地地址打开看板。
    *  本机即管理员，免走门禁申请；线上分享链接（其他域名）仍保持原授权流程。
    *  判定依据：file:// 协议，或 hostname 为 localhost / 127.0.0.1 / ::1。 */
@@ -34,7 +54,7 @@
    * 已经授权过的访客（绝大多数跳转都属于这种）本机有 grant 记录，
    * 直接放行渲染，授权名单校验在后台静默进行，失败也只在必要时才拦。
    */
-  var SKIP_LOCK = window.WB_SKIP_ACCESS_GATE || LOCAL_ADMIN;
+  var SKIP_LOCK = window.WB_SKIP_ACCESS_GATE || LOCAL_ADMIN || GATE_OFF;
   if (!SKIP_LOCK) {
     try {
       var __g = localStorage.getItem("wb_access_grant_v1");
@@ -53,6 +73,10 @@
   if (SKIP_LOCK) {
     // 不隐藏页面：内容立即可见，门禁检查完成后如判定无权再遮起来
     try { document.documentElement.classList.add("access-verified"); } catch (e) { /* 忽略 */ }
+    // 权限门关闭时无条件视为已授权，页面内容立即可见
+    if (GATE_OFF) {
+      try { document.documentElement.classList.add("access-granted"); } catch (e) { /* 忽略 */ }
+    }
     // 已有本地授权就直接标记为已授权：CSS 里 access-checking 才会隐藏内容，
     // 提前打上 access-granted 可确保跳页过程中不出现「隐藏一帧再显示」的白闪。
     try {
@@ -716,6 +740,19 @@
   };
 
   function start() {
+    /* 权限门已关闭：直接放行。
+     *
+     * 这是 2026-12-10 用户明确要求的「彻底关掉权限门」。
+     * 提前在此 return，连 access.json 都不去取——省掉一次请求，
+     * 也不会出现「先隐藏再解锁」的那一帧闪烁。 */
+    if (GATE_OFF) {
+      document.documentElement.classList.remove("access-checking");
+      document.documentElement.classList.add("access-verified", "access-granted");
+      var gate = document.getElementById("accessGate");
+      if (gate) gate.hidden = true;
+      return;
+    }
+
     // 审批面板自带登录入口，这里直接放行，避免整个面板被访客申请表单覆盖
     if (window.WB_SKIP_ACCESS_GATE) {
       document.documentElement.classList.remove("access-checking");
