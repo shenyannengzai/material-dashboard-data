@@ -16,15 +16,18 @@ window.AutoPublish = (function () {
   "use strict";
 
   var REPO = "shenyannengzai/material-dashboard-data";
-  var PATH = "snap.js";
-  // 页面实际读 data/snap.js（snapshot.js 的 BASE="data/"），根目录那份是历史遗留。
-  // 早先只写根目录，导致「页面里补充的数据推上去了却看不到」——
-  // 提交记录显示成功，但页面读的是另一个文件。两处必须同时写。
+  /* 只保留一个落点：data/snap.js —— 页面真正读取的那份。
+   *
+   * 2026-12-10 删掉根目录 snap.js 的处理逻辑。
+   * 历史包袱：早先只写根目录，导致「页面里补充的数据推上去了却看不到」
+   * （提交记录成功，页面读的却是另一个文件），于是改成两处同时写。
+   * 但双写本身就是事故温床——12-10 那天合并基础取了根目录的旧副本，
+   * 把 data/snap.js 里正确的 37 天方向聚合覆盖成 0 天，涨跌归因整块消失。
+   * 一份数据存两份，就一定会错位。现在只留一份，没有第二份就不会错位。 */
   var PATH_DATA = "data/snap.js";
   var PATH_META = "data/meta.json";
   var TOKEN_KEY = "wb_gh_token_v1";
   var GRANT_KEY = "wb_access_grant_v1";
-  var API = "https://api.github.com/repos/" + REPO + "/contents/" + PATH;
   var API_DATA = "https://api.github.com/repos/" + REPO + "/contents/" + PATH_DATA;
   var API_META = "https://api.github.com/repos/" + REPO + "/contents/" + PATH_META;
   var SNAP_API_CACHE = "wb_snap_api_cache_v1";
@@ -664,49 +667,26 @@ window.AutoPublish = (function () {
 
         // 取当前文件 sha，并把远端已有的数据读出来做合并基础。
         //
-        // 2026-12-10 修的关键错位：合并基础必须取 **data/snap.js**（页面真正读的那份），
-        // 而不是仓库根目录的 snap.js。
-        //
-        // 事故经过：在「新过审」页导入素材后，本页没加载 DirectionAgg，
-        // buildSnapshot() 的 directionAgg 是 {}，于是走「本机为空 → 沿用远端」分支；
-        // 但远端取的是根目录那份，它早先已被同样流程写成空 directionAgg。
-        // 结果：空 + 空 = 空，把 data/snap.js 里正确的 37 天方向聚合覆盖成 0 天，
-        // 项目概览的涨跌归因因此整块消失（directionAgg 缺日即不做归因，不退化以免误导）。
-        //
-        // 现在两者都读，优先 data/snap.js，取不到再回落根目录。
-        var readPrev = function (url) {
-          return gh("GET", url + "?ref=main").then(function (res) {
-            if (res.status === 401 || res.status === 403) throw new Error("令牌无写入权限");
-            if (res.status === 404) return { sha: null, prev: null };
-            if (!res.ok) return null;
-            return res.json().then(function (file) {
-              var prev = null;
-              if (file && file.content) {
-                try {
-                  var text = b64decodeUtf8(file.content);
-                  var m = text.match(/window\.__SNAPSHOT__=([\s\S]*?);?\s*$/);
-                  if (m) prev = JSON.parse(m[1]);
-                } catch (e) { prev = null; }
-              }
-              return { sha: file && file.sha, prev: prev };
-            });
-          }).catch(function () { return null; });
-        };
-
-        var hasAgg = function (o) {
-          return Boolean(o && o.directionAgg && Object.keys(o.directionAgg).length);
-        };
-
-        return readPrev(API_DATA).then(function (main) {
-          if (main === null) throw new Error("读取远端失败");
-          if (hasAgg(main.prev)) return main;
-          // data/snap.js 里没有方向聚合（历史污染或首次推送），再看根目录有没有
-          return readPrev(API).then(function (root) {
-            if (root && hasAgg(root.prev)) {
-              // sha 必须用 data/snap.js 自己的，否则提交会 409
-              return { sha: main.sha, prev: root.prev };
+        // 只读 data/snap.js —— 页面真正读的那份，也是唯一的那份。
+        // 2026-12-10 事故：之前拿仓库根目录的旧副本当合并基础，
+        // 而它已被写成空方向聚合，于是「本机空 + 远端空 = 空」，
+        // 把 data/snap.js 里正确的 37 天聚合覆盖掉，涨跌归因整块消失。
+        // 根目录副本已废弃（push_remote 也不再双写），这里不再有任何回落路径。
+        return gh("GET", API_DATA + "?ref=main").then(function (res) {
+          if (res.status === 401 || res.status === 403) throw new Error("令牌无写入权限");
+          // 404 = 远端还没有这个文件（首次发布），属于正常情况，不是错误
+          if (res.status === 404) return { sha: null, prev: null };
+          if (!res.ok) throw new Error("读取远端失败（HTTP " + res.status + "）");
+          return res.json().then(function (file) {
+            var prev = null;
+            if (file && file.content) {
+              try {
+                var text = b64decodeUtf8(file.content);
+                var m = text.match(/window\.__SNAPSHOT__=([\s\S]*?);?\s*$/);
+                if (m) prev = JSON.parse(m[1]);
+              } catch (e) { prev = null; }
             }
-            return main;
+            return { sha: file && file.sha, prev: prev };
           });
         }).then(function (file) {
           // 关键：本页没加载的仓库（比如概览页没有新过审/双周仓库）必须沿用远端旧数据，
@@ -799,16 +779,11 @@ window.AutoPublish = (function () {
           };
           if (file && file.sha) body.sha = file.sha;
 
-          // 先写根目录 snap.js（兼容历史），再写页面真正读取的 data/snap.js，
-          // 最后更新 data/meta.json 的 version —— 没有 version 变化，
-          // 前端会一直用缓存的旧文件，等于没更新。
-          return gh("PUT", API, body)
+          // 只写 data/snap.js，再更新 data/meta.json 的 version ——
+          // 没有 version 变化，前端会一直用缓存的旧文件，等于没更新。
+          return gh("PUT", API_DATA, body)
             .then(function (res2) {
-              if (!res2.ok) throw new Error("提交失败（HTTP " + res2.status + "）");
-              return putAtPath(API_DATA, payload, body.message);
-            })
-            .then(function (r2) {
-              if (!r2) throw new Error("data/snap.js 写入失败");
+              if (!res2.ok) throw new Error("提交 data/snap.js 失败（HTTP " + res2.status + "）");
               return bumpMeta(data);
             })
             .then(function () {
