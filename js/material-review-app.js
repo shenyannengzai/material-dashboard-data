@@ -354,25 +354,11 @@
     var previewRows = groups[firstKey].rows;
     r.summary.textContent = "新过审素材 " + previewRows.length + " 条";
 
-    /* 按素材创建时间排序（新→旧），并统计这批素材跨了哪几天。
-     * 整份文件归入同一天（拉取日），但里面混着前几天创建的素材是常态。
-     * 把分布摆出来，用户一眼就知道「12-10 这批里有多少是 1209 的、多少是 1208 的」，
-     * 不用自己去数。 */
-    var byDate = {};
-    previewRows.forEach(function (row) {
-      var d = row.reviewDate || "未知";
-      byDate[d] = (byDate[d] || 0) + 1;
-    });
-    var sortedPreview = previewRows.slice().sort(function (a, b) {
-      return String(b.reviewDate || "").localeCompare(String(a.reviewDate || ""));
-    });
-    var distText = Object.keys(byDate).sort().reverse().map(function (d) {
-      return d.slice(5) + " " + byDate[d] + " 条";
-    }).join(" ｜ ");
-
+    /* 「审核状态更新日期」就是这批素材归到的目标日，不按素材名再做拆分。
+     * 预览只取前 3 条让用户确认字段对不对，不做跨日分布统计。 */
     r.tableWrap.innerHTML =
-      '<table><thead><tr><th>素材创建时间</th><th>素材CID</th><th>素材名称</th><th>素材方向</th></tr></thead><tbody>' +
-      sortedPreview.slice(0, 3).map(function (row) {
+      '<table><thead><tr><th>审核状态更新日期</th><th>素材CID</th><th>素材名称</th><th>素材方向</th></tr></thead><tbody>' +
+      previewRows.slice(0, 3).map(function (row) {
         return '<tr><td>' + Utils.escapeHtml(row.reviewDate) + '</td>' +
           '<td>' + Utils.escapeHtml(row.cid) + '</td>' +
           '<td>' + Utils.escapeHtml(row.name) + '</td>' +
@@ -385,7 +371,6 @@
       "，与飞书每日过审素材名单（" + MRStore.dedupBaseCount() + " 条，刚拉取于 " +
       (baseRes.updatedAt || "—") + "）去重剔除 " + removedTotal + " 行，保留 " +
       (result.totalRows - removedTotal - errorDropped - selfDupTotal) + " 行" +
-      "。素材创建时间分布：" + distText +
       (firstKey && MRStore.hasDate(firstKey) ? "。注意：该日期已有数据，确认后将覆盖。" : "") +
       " 确认后实时同步到云端。";
     r.preview.hidden = false;
