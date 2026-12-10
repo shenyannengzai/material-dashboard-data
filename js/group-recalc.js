@@ -179,10 +179,60 @@
     };
   }
 
+  /**
+   * 补齐 groupSigs（2026-12-10 性能优化配套）。
+   *
+   * 主看板为提速改读精简包 snap-daily.js，那里**不含 groupSigs**
+   * （37 天共 363 KB，占精简包 54%，而主看板渲染只用现成的 groupAgg）。
+   * 但精简包会经 Store.replaceAll 落进 localStorage，等用户切到
+   * 「取数逻辑修改器」时，本地记录就没有签名了 —— 重算会全部判成
+   * 「缺签名」，看起来像功能坏了。
+   *
+   * 所以这里补一次：发现签名缺失就悄悄拉完整包 snap.js 换上。
+   * 只在真要重算时才付这个代价（按需 1.3 MB），主看板不受影响。
+   */
+  var backfilled = null;
+
+  function ensureSigs() {
+    if (backfilled) return backfilled;
+
+    function lacks() {
+      var dates = (window.Store && window.Store.getDates()) || [];
+      if (!dates.length) return true;          // 还没数据，交给上层判空
+      return dates.some(function (d) {
+        var rec = window.Store.getData(d);
+        return rec && !(window.RuleEngine && window.RuleEngine.hasGroupSigs(rec));
+      });
+    }
+
+    // 签名齐全（或拿的是完整包）就不用补
+    if (!lacks()) {
+      backfilled = Promise.resolve(false);
+      return backfilled;
+    }
+    if (!window.Snapshot || !window.Snapshot.loadFullBundle) {
+      backfilled = Promise.resolve(false);
+      return backfilled;
+    }
+
+    backfilled = window.Snapshot.loadFullBundle().then(function (full) {
+      var daily = full && full.daily;
+      if (!daily) return false;
+      // 用完整包的 daily 覆盖：签名优先，避免精简包里缺字段的版本占住
+      if (window.Store) window.Store.replaceAll(daily);
+      return true;
+    }).catch(function () {
+      backfilled = null;   // 失败不钉死，下次还能再试
+      return false;
+    });
+    return backfilled;
+  }
+
   window.GroupRecalc = {
     scan: scan,
     canRecalc: canRecalc,
     run: run,
+    ensureSigs: ensureSigs,
     shareOfCode: shareOfCode,
     shapeOfCode: shapeOfCode,
     suspiciousCodes: suspiciousCodes

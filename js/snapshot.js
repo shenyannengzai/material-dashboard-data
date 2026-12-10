@@ -320,6 +320,22 @@ window.Snapshot = (function () {
     loadBiweekly: function () {
       return pickBundle("biweekly").then(function (m) { return m || pickLocal("biweekly.json", "periods"); });
     },
+    /**
+     * 强制取完整包（含 review / biweekly / groupSigs）。
+     *
+     * 主看板走精简包 snap-daily.js 是为了首屏快，但精简包会覆盖本地记录，
+     * 之后切到「取数逻辑修改器」要重算分组时，签名就没了。
+     * GroupRecalc.ensureSigs 用这个方法按需补一次完整包 ——
+     * 代价只在真要重算时付，不影响主看板首屏。
+     */
+    loadFullBundle: function () {
+      if (bundle && !bundle.slim) return Promise.resolve(bundle);
+      var ver = (bundle && bundle.version) || cachedVersion();
+      return loadBundleAt(ver, false, "snap.js").then(function (full) {
+        if (full) { bundle = full; rememberVersion(full.version); }
+        return full;
+      });
+    },
     loadRules: function () {
       return loadBundle().then(function (data) {
         if (data && Array.isArray(data.rules) && data.rules.length) return data.rules;

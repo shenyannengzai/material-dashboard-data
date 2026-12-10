@@ -147,6 +147,18 @@
     if (!el.recalcBtn) return;
     var now = groupRoster();
     var changed = rosterAtLoad && now && now !== rosterAtLoad;
+    if (!changed) { el.recalcBtn.hidden = true; return; }
+
+    // 需要亮按钮才值得付补包的代价（拉一次完整 snap.js）。
+    // 精简包会让本地记录缺 groupSigs，不补的话 canRecalc() 恒为 false，
+    // 按钮永远不出现——就是「保存了规则却没有重算入口」。
+    var p = window.GroupRecalc && window.GroupRecalc.ensureSigs
+      ? window.GroupRecalc.ensureSigs() : Promise.resolve(false);
+    p.then(function () { renderRecalcBtn(changed); }).catch(function () { renderRecalcBtn(changed); });
+  }
+
+  function renderRecalcBtn(changed) {
+    if (!el.recalcBtn) return;
     var can = window.GroupRecalc && window.GroupRecalc.canRecalc && window.GroupRecalc.canRecalc();
     el.recalcBtn.hidden = !(changed && can);
     if (!(changed && can)) return;
@@ -271,6 +283,16 @@
   }
 
   function doRecalc() {
+    if (!window.GroupRecalc) { toast("重算模块未加载，请刷新页面", true); return; }
+
+    // 先补签名再判空（2026-12-10）：主看板走精简包 snap-daily.js，
+    // 那里不含 groupSigs 且会覆盖本地记录，直接 scan() 会把所有日期判成
+    // 「缺签名」而误报「没有可重算的日期」。ensureSigs 会按需拉完整包补回来。
+    var ready = window.GroupRecalc.ensureSigs ? window.GroupRecalc.ensureSigs() : Promise.resolve(false);
+    ready.then(function () { doRecalcNow(); }).catch(function () { doRecalcNow(); });
+  }
+
+  function doRecalcNow() {
     if (!window.GroupRecalc) { toast("重算模块未加载，请刷新页面", true); return; }
     var info = window.GroupRecalc.scan();
     if (!info.ready.length) { toast("没有可重算的日期（历史数据缺归类签名）", true); return; }
