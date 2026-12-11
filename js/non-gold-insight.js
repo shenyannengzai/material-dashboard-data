@@ -125,26 +125,29 @@
    */
   var fullDailyDates = null;      // { date: { items:[{dir,cid,name,amount,count}] } }
   var fullDailyTried = false;
-
-  /** 可用日期（截至 t-2，按日期降序）；当日与 t-1 底表通常尚未更新 */
-  function availableDates() {
-    var end = shiftDate(ymd(new Date()), -2);
-    var all = fullDailyDates ? Object.keys(fullDailyDates) : (window.Store ? window.Store.getDates() : []);
-    return all.filter(function (d) { return d && d <= end; })
-      .sort(function (a, b) { return b.localeCompare(a); });
-  }
+  // 全量明细是否已经有结论（成功或失败）。
+  // 没有它就只有「加载中」和「有数据」两种状态，中间态会误用 TOP20 明细渲染，
+  // 算出「命中 6 天但只有 20 条素材」这种自相矛盾的结果。
+  var fullDailySettled = false;
 
   /**
-   * 静态快照是否已经落地。
+   * 可用日期（截至 t-2，按日期降序）。
    *
-   * Store 里一开始只有内置的 1 天种子数据（11-22），快照异步回来后才会补齐历史。
-   * 用 Cloud 的快照状态判断，避免把「只有种子」误当成「真实只有 1 天数据」。
+   * 2026-12-11 用户口径：非金币洞察要和金币洞察用同一套更新逻辑 ——
+   * 两个功能读的其实是同一份日耗底表，命中天数不该出现 5 天 vs 6 天的差异。
+   *
+   * 金币洞察的「有数据」判定 = daily.json 里该日期有 rows（见 gold-insight.js
+   * 的 windowDates()）。这里也改成**以 Store 的日期为准**，full-daily 只决定
+   * 这个日期里取哪些单曲 CID。两边共用同一个日期源，天数天然一致；
+   * 即使某天 full-daily 因故少了一天，也不会再出现天数对不上的情况。
    */
-  function snapshotReady() {
-    try {
-      if (window.Cloud && typeof window.Cloud.isSnapshot === "function" && window.Cloud.isSnapshot()) return true;
-    } catch (e) { /* 忽略 */ }
-    return false;
+  function availableDates() {
+    var end = shiftDate(ymd(new Date()), -2);
+    var all = window.Store && typeof window.Store.getDates === "function"
+      ? window.Store.getDates()
+      : (fullDailyDates ? Object.keys(fullDailyDates) : []);
+    return all.filter(function (d) { return d && d <= end; })
+      .sort(function (a, b) { return b.localeCompare(a); });
   }
 
   /**
@@ -239,8 +242,13 @@
       return;
     }
 
-    // 全量日耗数据还没加载时先给骨架，避免访客看到「命中 1 天」的错误数字。
-    if (!fullDailyDates && !snapshotReady() && usedDates.length < 3) {
+    // 全量明细还没回来时先给骨架。
+    //
+    // 原判断是「!fullDailyDates && !snapshotReady() && usedDates.length < 3」，
+    // 只会挡住「命中 1 天」这种极端情况；现在日期源换成 Store（与金币洞察一致），
+    // 天数一开始就是对的，但明细还没到时会回落到 TOP20 —— 命中 6 天却只有
+    // 20 条素材，看起来自相矛盾。所以改成「明细未定论就出骨架」。
+    if (!fullDailySettled && !fullDailyDates) {
       singleBody.innerHTML =
         '<div class="top10-skeleton" role="status" aria-live="polite">' +
           '<div class="top10-skeleton-bar"></div>' +
@@ -625,13 +633,21 @@
   function loadFullDaily() {
     if (fullDailyTried) return Promise.resolve();
     fullDailyTried = true;
-    if (!window.Snapshot || typeof window.Snapshot.loadFullDaily !== "function") return Promise.resolve();
+    if (!window.Snapshot || typeof window.Snapshot.loadFullDaily !== "function") {
+      fullDailySettled = true;   // 没有快照能力：直接放开，走 TOP20 回落
+      return Promise.resolve();
+    }
     return window.Snapshot.loadFullDaily().then(function (dates) {
       if (dates && Object.keys(dates).length) {
         fullDailyDates = dates;
-        renderSingle();
       }
-    }).catch(function () { /* 加载失败保留 TOP20 回落 */ });
+      fullDailySettled = true;
+      renderSingle();
+    }).catch(function () {
+      // 加载失败：放开骨架，回落到 TOP20 明细（比一直空着好）
+      fullDailySettled = true;
+      renderSingle();
+    });
   }
 
   if (window.RuleEngine) window.RuleEngine.onChange(renderSingle);
