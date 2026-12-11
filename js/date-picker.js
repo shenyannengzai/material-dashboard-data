@@ -14,11 +14,12 @@
   var TARGETS = [
     "dateSelect", "bwPeriodSelect", "overviewDateSelect", "periodDateSelect", "chartDateSelect",
     // 三个看板「导入表格」弹窗内的兜底数据统计日期
-    "importDate", "bwImportDate"
-    /* 「每日新过审素材」页的日期控件保持浏览器原生 <input type="date">：
-     * 该页导入频繁、常要连续挑相近日期，原生日历点一下就选中、可直接键盘输入，
-     * 比自定义面板更省事。因此这里的 mrDateSelect / mrImportDate / mrHistoryDate
-     * 不再接管。 */
+    "importDate", "bwImportDate",
+    /* 「每日新过审素材」页（2026-12-11 纳入统一交互）：
+     * 该页日期不连续——只有已经导入过数据的日期才可选。原生日历无法表达这一点，
+     * 切换到这个自定义面板后，用 data-dp-dates 白名单把无数据的日期置灰，
+     * 交互与金币洞察 / 非金币洞察完全一致。 */
+    "mrDateSelect", "mrImportDate"
   ];
   var OPEN_CLASS = "dp-open";
   var CLOSE_MS = 340; // 与 CSS .3s 过渡对齐，留出余量
@@ -44,6 +45,19 @@
   function parseDate(s) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ""));
     return m ? { y: +m[1], m: +m[2], d: +m[3] } : null;
+  }
+
+  /**
+   * 读取 data-dp-dates 白名单（逗号分隔的 yyyy-mm-dd）。
+   * 「每日新过审素材」页只有导入过数据的日期可选，没数据的那天点了也没东西看，
+   * 直接把它们置灰，比让用户选完再弹「该日期暂无数据」更顺。
+   * 返回 null 表示没有白名单限制。
+   */
+  function readAllowDates(input) {
+    var raw = input.getAttribute("data-dp-dates");
+    if (raw === null) return null;
+    var list = String(raw).split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    return list.length ? list : null;
   }
 
   function addDays(s, n) {
@@ -248,9 +262,64 @@
     state.view = { y: base.y, m: base.m };
     renderPanel(state);
     state.panel.hidden = false;   // 先显示（此时为折叠态样式）
+    placePanel(state);            // 弹窗内要脱离 overflow 裁剪，先算好位置
     void state.panel.offsetHeight; // 强制回流，确保过渡动画生效
     state.wrap.classList.add(OPEN_CLASS);
     state.open = true;
+  }
+
+  /**
+   * 面板定位。
+   *
+   * 默认走 CSS 的 absolute 贴在按钮下方（页面级控件都这样）。
+   * 但「导入新过审素材」弹窗里 .modal-panel 是 overflow:hidden、.modal-body 是
+   * overflow-y:auto，absolute 面板会被直接裁掉——日历却已经出现在弹窗顶部，
+   * 看起来像「点了没反应」。所以放在裁剪容器里时改成 fixed，按按钮位置计算坐标，
+   * 并在可视区域内做一次夹取，保证面板总能完整显示。
+   */
+  function placePanel(state) {
+    var panel = state.panel, display = state.display;
+    var rect = display.getBoundingClientRect();
+    var vw = window.innerWidth || document.documentElement.clientWidth;
+    var vh = window.innerHeight || document.documentElement.clientHeight;
+    var PANEL_W = 288, GAP = 6;
+
+    if (!inClippingAncestor(display)) {
+      // 页面级：交回 CSS 绝对定位，清掉上一次可能残留的 fixed 内联样式
+      panel.classList.remove("dp-panel-fixed");
+      panel.style.position = "";
+      panel.style.left = "";
+      panel.style.top = "";
+      panel.style.right = "";
+      panel.style.width = "";
+      return;
+    }
+
+    panel.classList.add("dp-panel-fixed");
+    // 估个高度给夹取用：日面板约 350，周/月面板更高一些，统一按 440 兜底
+    var PANEL_H = state.grain === "month" ? 300 : (state.grain === "week" ? 330 : 350);
+    var spaceBelow = vh - rect.bottom - GAP;
+    var top = spaceBelow >= PANEL_H ? rect.bottom + GAP : Math.max(GAP, rect.top - GAP - PANEL_H);
+    var rightAligned = rect.right - PANEL_W;      // 优先与按钮右边缘对齐
+    var left = Math.min(Math.max(GAP, rightAligned), Math.max(GAP, vw - PANEL_W - GAP));
+
+    panel.style.position = "fixed";
+    panel.style.right = "auto";
+    panel.style.width = PANEL_W + "px";
+    panel.style.left = Math.round(left) + "px";
+    panel.style.top = Math.round(top) + "px";
+  }
+
+  /** 祖先里是否存在会裁剪子元素的容器（overflow 非 visible 且非 body/html） */
+  function inClippingAncestor(el) {
+    var node = el.parentNode;
+    while (node && node !== document.body && node !== document.documentElement) {
+      var cs = window.getComputedStyle(node);
+      var ox = cs.overflowX, oy = cs.overflowY;
+      if ((ox && ox !== "visible") || (oy && oy !== "visible")) return true;
+      node = node.parentNode;
+    }
+    return false;
   }
 
   function close(state) {
@@ -327,13 +396,24 @@
     var firstDay = new Date(y, m - 1, 1);
     var start = (firstDay.getDay() + 6) % 7; // 周一为一周起点
     var total = new Date(y, m, 0).getDate();
+    var allow = readAllowDates(state.input);
+    var allowMap = null;
+    if (allow) {
+      allowMap = {};
+      allow.forEach(function (v) { allowMap[v] = true; });
+    }
     var cells = "";
     for (var i = 0; i < start; i++) cells += '<span class="dp-cell dp-empty"></span>';
     for (var d = 1; d <= total; d++) {
       var val = ymd(y, m, d);
-      var disabled = (min && val < min) || (max && val > max);
+      var outOfRange = (min && val < min) || (max && val > max);
+      // 白名单模式下：范围内但不在名单里的日期当天没数据，置灰不可选。
+      // 范围外的日期本来就 disabled，不再叠一层划掉样式，免得整月一片灰。
+      var noData = !!allowMap && !outOfRange && !allowMap[val];
+      var disabled = outOfRange || noData;
       var cls = "dp-cell";
       if (disabled) cls += " dp-disabled";
+      if (noData) cls += " dp-no-data";
       // 已选区间：端点实心，中间浅底
       if (r && r.isRange && val >= selStart && val <= selEnd) {
         cls += " dp-in-range";
@@ -350,7 +430,7 @@
     // 提示文案要与实际交互一致：普通日历点一次就选中，不存在「连点两天」
     var tip;
     if (!state.multiGrain) {
-      tip = "点一天即选中";
+      tip = allowMap ? "点一天即选中 · 浅色日期当日无数据" : "点一天即选中";
     } else if (pend) {
       tip = "已选 " + pend + "，再点一天作为结束日（同一天 = 单日）";
     } else if (r && r.isRange) {
@@ -590,6 +670,17 @@
     document.addEventListener("keydown", function (e) {
       if (e.key !== "Escape") return;
       allStates().forEach(function (st) { if (st.open) close(st); });
+    });
+    // 弹窗内是 fixed 定位，滚动或改窗口大小后需要重新跟一下按钮位置，
+    // 否则面板会飘在原地。滚动用捕获阶段，内层 modal-body 的滚动也能拿到。
+    window.addEventListener("scroll", repositionOpen, true);
+    window.addEventListener("resize", repositionOpen);
+  }
+
+  /** 已打开的 fixed 面板跟随按钮重新定位 */
+  function repositionOpen() {
+    allStates().forEach(function (st) {
+      if (st.open && st.panel.classList.contains("dp-panel-fixed")) placePanel(st);
     });
   }
 

@@ -49,6 +49,25 @@
     dateSelect.value = "";
     dateSelect.removeAttribute("min");
     dateSelect.removeAttribute("max");
+    syncDatePickerBounds([]);
+  }
+
+  /**
+   * 把「有数据的日期」交给自定义日历当白名单。
+   *
+   * 这一页的日期天生不连续：只有导入过素材的日子才有点开的意义。原生日历
+   * 只能靠 min/max 卡两头、中间随便点，选了空日期才弹提示，很别扭。现在把
+   * 白名单写进 data-dp-dates，日历上没数据的日期直接置灰，和金币洞察那种
+   * 「只有连续几天可选」的观感一致，但不会误伤中间的空档。
+   */
+  function syncDatePickerBounds(dates) {
+    var list = (dates || []).slice();
+    if (list.length) {
+      dateSelect.setAttribute("data-dp-dates", list.join(","));
+    } else {
+      dateSelect.removeAttribute("data-dp-dates");
+    }
+    if (window.DatePicker) DatePicker.syncAll();
   }
 
   function render() {
@@ -60,6 +79,7 @@
     dateSelect.min = dates[dates.length - 1];
     dateSelect.max = dates[0];
     dateSelect.value = currentDate;
+    syncDatePickerBounds(dates);
 
     var record = MRStore.getData(currentDate);
     // 去重基准的新鲜度：页面打开时加载的是上次导入时留下的基准，
@@ -94,11 +114,9 @@
     render();
   });
 
-  dateSelect.addEventListener("click", function () {
-    if (typeof this.showPicker === "function") {
-      try { this.showPicker(); } catch (e) { /* 浏览器不支持时保留原生日历入口 */ }
-    }
-  });
+  /* 原生日历的 showPicker 入口已移除：日期控件现在由 date-picker.js 接管，
+   * 点击直接展开自定义面板。这里若再调 showPicker，会同时弹出浏览器原生
+   * 日历，两层弹窗叠在一起。 */
 
   document.getElementById("deleteMrDateBtn").addEventListener("click", async function () {
     var target = currentDate;

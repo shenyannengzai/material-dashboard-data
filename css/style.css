@@ -200,6 +200,10 @@ input.dp-native {
 .dp-cell.dp-selected { background: var(--primary); color: #fff; }
 .dp-cell.dp-disabled { color: var(--muted); opacity: .38; cursor: not-allowed; }
 .dp-cell.dp-empty { pointer-events: none; }
+/* 白名单模式（每日新过审素材）：当天没有数据，淡淡地划掉，一眼能看出哪些日子有内容 */
+.dp-cell.dp-no-data { opacity: .28; text-decoration: line-through; text-decoration-thickness: 1px; }
+/* 弹窗内面板走 fixed 定位，脱离 modal 的 overflow 裁剪 */
+.dp-panel.dp-panel-fixed { position: fixed; right: auto; }
 
 /* 区间选择：中间段浅底、两端实心；待定起点用描边提示 */
 .dp-cell.dp-in-range { background: var(--primary-soft); color: var(--primary); border-radius: 0; }
