@@ -82,6 +82,8 @@
     }
     group.classList.add("side-module-open");
     if (btn) btn.setAttribute("aria-expanded", "true");
+    // 切页展开的模块也记下来，刷新后保持一致（与 toggle 共用 NAV_KEY）
+    saveOpenNavIds();
   }
 
   function decorate(frame, page) {
@@ -180,6 +182,54 @@
     });
   }
 
+  /**
+   * 一级模块的展开/收起（2026-12-11 补）。
+   * 原先这段逻辑在 share.js 的 bindSidebarAccordion()，但外壳 index.html
+   * 只引 shell.js、没引 share.js —— 结果「投创每日互通」「创意洞察」
+   * 两个模块标题点了没反应，只有 HTML 里写死 open 的「创意数据」能看。
+   * 这里补一个自包含版本，读写同一个 NAV_KEY，跨页/刷新保持一致。
+   */
+  var NAV_TRANSITION_MS = 320;
+  function setGroupOpen(group, open) {
+    var btn = group.querySelector(".side-module-toggle-head");
+    var nav = group.querySelector(".side-nav.side-subnav");
+    if (!btn || !nav) return;
+    if (nav.__wbNavTimer) { clearTimeout(nav.__wbNavTimer); nav.__wbNavTimer = null; }
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) {
+      nav.hidden = false;
+      void nav.offsetHeight;
+      group.classList.add("side-module-open");
+    } else {
+      group.classList.remove("side-module-open");
+      nav.__wbNavTimer = setTimeout(function () {
+        if (!group.classList.contains("side-module-open")) nav.hidden = true;
+        nav.__wbNavTimer = null;
+      }, NAV_TRANSITION_MS);
+    }
+    saveOpenNavIds();
+  }
+
+  function saveOpenNavIds() {
+    var ids = [];
+    Array.prototype.forEach.call(document.querySelectorAll(".side-module-group"), function (g) {
+      if (!g.classList.contains("side-module-open")) return;
+      var nav = g.querySelector(".side-nav.side-subnav");
+      if (nav && nav.id) ids.push(nav.id);
+    });
+    try { localStorage.setItem(NAV_KEY, JSON.stringify(ids)); } catch (e) {}
+  }
+
+  function bindModuleToggles() {
+    Array.prototype.forEach.call(document.querySelectorAll(".side-module-toggle-head"), function (btn) {
+      btn.addEventListener("click", function () {
+        var group = btn.closest ? btn.closest(".side-module-group") : null;
+        if (!group) return;
+        setGroupOpen(group, btn.getAttribute("aria-expanded") !== "true");
+      });
+    });
+  }
+
   // 外壳顶栏的分享按钮：复制「外壳 + 当前功能」，而不是 iframe 内的独立页
   function bindShellShare() {
     var btn = document.querySelector('[data-copy-share]');
@@ -214,6 +264,7 @@
   // 同步执行：在首屏防跳脚本的 DOMContentLoaded 回调之前就把 active 定好，
   // 避免「先画默认态再切」的闪烁。
   bindNav();
+  bindModuleToggles();
   bindShellShare();
   navigate(currentFromUrl(), false);
 

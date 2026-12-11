@@ -242,11 +242,15 @@ window.Cloud = (function () {
    * 冷启动时这一遍要几百毫秒，且会让首屏先画一次再被覆盖（看得见的闪）。
    * 现在只跑一次，取到的已经是 snap.js 合并包（分文件只是它的兜底）。
    */
+  var snapshotRetry = 0;
+  var SNAPSHOT_RETRY_MAX = 4;
+
   async function applySnapshot(onPartial) {
     if (snapshotState.tried) return snapshotState;
     snapshotState.tried = true;
     if (!window.Snapshot) return snapshotState;
 
+    var gotData = false;
     try {
       // 三个并发取，别串行 —— 它们互不依赖，串行会让等待时间相加。
       var res = await Promise.all([
@@ -254,11 +258,23 @@ window.Cloud = (function () {
         window.Snapshot.loadReview(),
         window.Snapshot.loadBiweekly()
       ]);
+      gotData = Boolean(res[0] || res[1] || res[2]);
       var changed = applySnapshotData(res[0], res[1], res[2]);
       if (changed && typeof onPartial === "function") {
         try { onPartial(); } catch (e) { /* 渲染回调异常不影响后续 */ }
       }
     } catch (e) { /* 忽略 */ }
+
+    // 2026-12-11：快照一次没拿到就永久锁死 tried，是「网络慢→刷不出新数据」
+    // 的根因之一。首次失败时解锁并延时重试几次（本地模式无云端轮询兜底）；
+    // 成功后不再重试，避免重复劳动。
+    if (!gotData && snapshotRetry < SNAPSHOT_RETRY_MAX) {
+      snapshotRetry += 1;
+      snapshotState.tried = false;
+      setTimeout(function () {
+        applySnapshot(onPartial);
+      }, 3000 * snapshotRetry);
+    }
 
     return snapshotState;
   }
