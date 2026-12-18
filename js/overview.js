@@ -1442,12 +1442,308 @@
     });
   }
 
+  /* ------------------------------------------------------------------
+   * 当月消耗趋势（2026-12-18 新增）
+   *
+   * 为什么是手写 SVG 而不是图表库：与 pie-chart.js 同一取舍 —— 看板要求
+   * 「不依赖任何外部网络」，引 Chart.js / ECharts 要么加体积，要么走 CDN，
+   * 内网或断网时直接白屏。这里只算坐标、拼字符串，零依赖。
+   *
+   * 口径：横轴是「查看日期所在自然月」的每一天（1 号到月末），
+   *   纵轴是 dayTotal（当日汽水音乐消耗，t-2 口径）。
+   *   某天还没刷新就留空 —— 折线在该点断开，不画成 0，
+   *   否则「平台没回传」会被误读成「当天消耗归零」。
+   *
+   * 交互：鼠标悬停某点显示该日数值；焦点日（当前查看的日期）高亮。
+   * ------------------------------------------------------------------ */
+
+  var TREND_COLOR = "#2563eb";
+  var TREND_COLOR_LAST = "#0d9488";
+
+  /** 取某月每天的数据：[{ day, date, value }]，value 为 null 表示尚未刷新 */
+  function monthSeries(ym) {
+    var dates = window.Store ? window.Store.getDates() : [];
+    var valueByDate = {};
+    dates.forEach(function (d) {
+      var v = dayTotalOf(d);
+      valueByDate[String(d)] = (v == null ? null : v);
+    });
+
+    var parts = String(ym).split("-");
+    var year = Number(parts[0]), mon = Number(parts[1]);
+    if (!year || !mon) return [];
+    // 该月天数：下个月 0 号 = 本月最后一天
+    var daysInMonth = new Date(year, mon, 0).getDate();
+    var out = [];
+    for (var i = 1; i <= daysInMonth; i++) {
+      var ds = year + "-" + pad2(mon) + "-" + pad2(i);
+      out.push({
+        day: i,
+        date: ds,
+        value: Object.prototype.hasOwnProperty.call(valueByDate, ds) ? valueByDate[ds] : null
+      });
+    }
+    return out;
+  }
+
+  /** 当月趋势卡：折线 + 合计/日均/最高/最低 + 同期环比 */
+  function renderMonthTrend() {
+    var slot = document.getElementById("monthTrendSlot");
+    if (!slot) return;
+
+    var anchor = (GRAIN === "day" && !isRangeAnchor(currentDate))
+      ? currentDate
+      : String(currentDate || "").split("~")[0];
+    var ym = String(anchor || "").slice(0, 7);
+    if (!ym) { slot.innerHTML = ""; return; }
+
+    var series = monthSeries(ym);
+    var got = series.filter(function (p) { return p.value != null; });
+    if (!got.length) {
+      slot.innerHTML =
+        '<div class="card"><div class="card-head"><div>' +
+        '<h2>' + ym.replace("-", " 年 ") + " 月消耗趋势</h2>" +
+        '<p>该月暂无已刷新数据</p></div></div>' +
+        '<div class="card-body"><div class="empty-state" style="padding:26px 0">' +
+        '<strong>该月还没有已刷新的消耗数据</strong>' +
+        '平台按 t-2 回传，可稍后再看。</div></div></div>';
+      return;
+    }
+
+    var vals = got.map(function (p) { return p.value; });
+    var sum = vals.reduce(function (a, b) { return a + b; }, 0);
+    var avg = sum / vals.length;
+    var maxV = Math.max.apply(null, vals);
+    var minV = Math.min.apply(null, vals);
+    var maxP = got.filter(function (p) { return p.value === maxV; })[0];
+    var minP = got.filter(function (p) { return p.value === minV; })[0];
+
+    // 同期环比：上月同一天数（比如本月已出 16 天，就取上月前 16 天）
+    var prevYm = prevMonthOf(ym);
+    var prevSeries = monthSeries(prevYm);
+    var prevGot = prevSeries.slice(0, got.length)
+      .filter(function (p) { return p.value != null; });
+    // 注意：这里累加的是 p.value 而不是 p 本身。
+    // 写成 a + b 会得到 NaN（b 是 {day,date,value} 对象），
+    // 而 NaN > 0 为假，整块环比就会被静默跳过——第一次就是这样漏的。
+    var prevSum = prevGot.length
+      ? prevGot.reduce(function (a, p) { return a + p.value; }, 0)
+      : null;
+
+    var momHtml = "";
+    if (prevSum != null && prevSum > 0) {
+      var d = sum - prevSum;
+      var rate = d / prevSum;
+      var cls = d > 0 ? "ov-up" : (d < 0 ? "ov-down" : "ov-flat");
+      var sign = d > 0 ? "+" : (d < 0 ? "−" : "");
+      var arrow = d > 0 ? "↑" : (d < 0 ? "↓" : "→");
+      momHtml =
+        '<div class="mt-stat">' +
+        '<span class="mt-stat-label">较上月同期</span>' +
+        '<span class="mt-stat-value ' + cls + '">' + sign + wan(Math.abs(d)) + '</span>' +
+        '<span class="mt-stat-sub ' + cls + '">' + arrow + " " +
+          (rate > 0 ? "+" : (rate < 0 ? "−" : "")) +
+          (Math.abs(rate) * 100).toFixed(1) + "%（上月前 " + got.length + " 天）</span>" +
+        '</div>';
+    } else {
+      // 上月完全没有数据（例如看板最早只到 2026-11，看 11 月时没有 10 月可比）。
+      // 不静默留白：留一个占位说明，否则这一列凭空消失会让人以为算错了。
+      momHtml =
+        '<div class="mt-stat mt-stat-na">' +
+        '<span class="mt-stat-label">较上月同期</span>' +
+        '<span class="mt-stat-value">—</span>' +
+        '<span class="mt-stat-sub">' + prevYm + ' 无数据可比</span>' +
+        '</div>';
+    }
+
+    var lastDay = got[got.length - 1].day;
+    var head = '<div class="card-head"><div>' +
+      '<h2>' + Number(ym.slice(0, 4)) + " 年 " + Number(ym.slice(5, 7)) + " 月消耗趋势</h2>" +
+      '<p>本月每日汽水音乐消耗（t-2 口径）· 已刷新 ' + got.length + " 天" +
+      (lastDay < series.length
+        ? "（1~" + lastDay + " 日，横轴截至最新已刷新日）"
+        : "（整月 " + series.length + " 天）") +
+      '</p></div></div>';
+
+    var stats =
+      '<div class="mt-stats">' +
+      '<div class="mt-stat"><span class="mt-stat-label">本月合计</span>' +
+        '<span class="mt-stat-value">' + wan(sum) + '</span>' +
+        '<span class="mt-stat-sub">' + window.Utils.money(sum) + '</span></div>' +
+      '<div class="mt-stat"><span class="mt-stat-label">日均</span>' +
+        '<span class="mt-stat-value">' + wan(avg) + '</span>' +
+        '<span class="mt-stat-sub">按已刷新 ' + got.length + ' 天计</span></div>' +
+      '<div class="mt-stat"><span class="mt-stat-label">最高</span>' +
+        '<span class="mt-stat-value">' + wan(maxV) + '</span>' +
+        '<span class="mt-stat-sub">' + maxP.date.slice(5).replace("-", "/") + '</span></div>' +
+      '<div class="mt-stat"><span class="mt-stat-label">最低</span>' +
+        '<span class="mt-stat-value">' + wan(minV) + '</span>' +
+        '<span class="mt-stat-sub">' + minP.date.slice(5).replace("-", "/") + '</span></div>' +
+      momHtml +
+      '</div>';
+
+    // 横轴范围：默认整月，但当月还没走完时截到「最后一个有数据的日期」。
+    //
+    // 为什么不画满整月：12-18 这天只有 1~16 号数据，画到 31 号会让折线挤在左半屏，
+    // 后半段全空，趋势细节被压扁很难读。截断后折线铺满宽度，月末自然会长满。
+    // 反过来，看历史月份时所有日期都有数据，截断结果就等于整月，不影响对比。
+    // 注意：这里的截断只改「横轴画到哪」，stats 里的合计/日均仍按有数据的天算。
+    var lastIdx = -1;
+    series.forEach(function (p, i) { if (p.value != null) lastIdx = i; });
+    var shown = lastIdx >= 0 ? series.slice(0, lastIdx + 1) : series;
+
+    slot.innerHTML = '<div class="card">' + head +
+      '<div class="card-body">' + trendSvg(shown, anchor) + stats + '</div></div>';
+  }
+
+  /** 上一个月：2026-01 -> 2025-12 */
+  function prevMonthOf(ym) {
+    var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
+    if (!y || !m) return ym;
+    m -= 1;
+    if (m === 0) { m = 12; y -= 1; }
+    return y + "-" + pad2(m);
+  }
+
+  /**
+   * 折线图 SVG。
+   * 关键点：
+   *   · 缺失日期（value === null）不参与连线，遇到就断线，避免画成 0；
+   *   · 每个点带 <title>，鼠标悬停即有原生提示，不额外引 tooltip 库；
+   *   · 焦点日（当前查看日期）用竖虚线 + 实心点强调；
+   *   · viewBox 用固定坐标系，宽度交给 CSS 自适应，不必监听 resize 重绘。
+   */
+  function trendSvg(series, focusDate) {
+    var W = 720, H = 220;
+    var padL = 54, padR = 16, padT = 16, padB = 34;
+    var plotW = W - padL - padR;
+    var plotH = H - padT - padB;
+
+    var vals = series.map(function (p) { return p.value; })
+      .filter(function (v) { return v != null; });
+    if (!vals.length) return "";
+    var maxV = Math.max.apply(null, vals);
+    var minV = Math.min.apply(null, vals);
+    // 上下各留一点余量，最高点不至于贴顶；纵向不从 0 起，
+    // 否则日耗在 80~170 万之间波动会被压成一条几乎水平的线，看不出趋势。
+    var span = maxV - minV || maxV || 1;
+    var top = maxV + span * 0.12;
+    var bottom = Math.max(0, minV - span * 0.12);
+    if (top === bottom) top = bottom + 1;
+
+    function x(i) {
+      var n = series.length;
+      return padL + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+    }
+    function y(v) {
+      return padT + plotH - ((v - bottom) / (top - bottom)) * plotH;
+    }
+
+    var svg = [];
+    svg.push('<svg class="mt-svg" viewBox="0 0 ' + W + " " + H + '" ' +
+      'preserveAspectRatio="none" role="img" ' +
+      'aria-label="当月每日消耗趋势折线图">');
+
+    // ── 横向网格线 + 左侧刻度（3 条：上/中/下）
+    var ticks = [top, (top + bottom) / 2, bottom];
+    ticks.forEach(function (tv) {
+      var yy = y(tv).toFixed(1);
+      svg.push('<line x1="' + padL + '" y1="' + yy + '" x2="' + (W - padR) +
+        '" y2="' + yy + '" class="mt-grid"/>');
+      svg.push('<text x="' + (padL - 8) + '" y="' + yy + '" class="mt-axis-y" ' +
+        'text-anchor="end" dominant-baseline="middle">' +
+        (tv / 10000).toFixed(0) + "万</text>");
+    });
+
+    // ── 横轴刻度：每 5 天一个，太密会挤在一起
+    series.forEach(function (p, i) {
+      if (p.day % 5 !== 0 && p.day !== 1 && p.day !== series.length) return;
+      svg.push('<text x="' + x(i).toFixed(1) + '" y="' + (H - padB + 18) +
+        '" class="mt-axis-x" text-anchor="middle">' + p.day + "</text>");
+    });
+
+    // ── 焦点日竖虚线
+    var focusIdx = -1;
+    series.forEach(function (p, i) { if (p.date === focusDate) focusIdx = i; });
+    if (focusIdx >= 0) {
+      svg.push('<line x1="' + x(focusIdx).toFixed(1) + '" y1="' + padT +
+        '" x2="' + x(focusIdx).toFixed(1) + '" y2="' + (padT + plotH) +
+        '" class="mt-focus"/>');
+    }
+
+    // ── 折线：按「连续有值的段」分段，缺失处断开
+    var segs = [], curSeg = [];
+    series.forEach(function (p, i) {
+      if (p.value == null) {
+        if (curSeg.length) { segs.push(curSeg); curSeg = []; }
+      } else {
+        curSeg.push({ i: i, v: p.value });
+      }
+    });
+    if (curSeg.length) segs.push(curSeg);
+
+    segs.forEach(function (seg) {
+      if (seg.length === 1) {
+        // 孤立单点画不出线，用一个小圆点表示
+        svg.push('<circle cx="' + x(seg[0].i).toFixed(1) + '" cy="' +
+          y(seg[0].v).toFixed(1) + '" r="2.5" fill="' + TREND_COLOR + '"/>');
+        return;
+      }
+      var d = seg.map(function (pt, k) {
+        return (k === 0 ? "M " : "L ") + x(pt.i).toFixed(1) + " " + y(pt.v).toFixed(1);
+      }).join(" ");
+      svg.push('<path d="' + d + '" class="mt-line"/>');
+    });
+
+    // ── 数据点 + 原生 tooltip
+    series.forEach(function (p, i) {
+      if (p.value == null) return;
+      var isFocus = (p.date === focusDate);
+      var isLast = (i === series.length - 1) ||
+        series.slice(i + 1).every(function (q) { return q.value == null; });
+      var r = isFocus ? 4 : (isLast ? 3.2 : 2.4);
+      var fill = isLast ? TREND_COLOR_LAST : TREND_COLOR;
+      svg.push('<circle cx="' + x(i).toFixed(1) + '" cy="' + y(p.value).toFixed(1) +
+        '" r="' + r + '" fill="' + fill + '" class="mt-dot' +
+        (isFocus ? " mt-dot-focus" : "") + '">' +
+        "<title>" + p.date + "：" + window.Utils.money(p.value) +
+        (isFocus ? "（当前查看）" : "") + "</title></circle>");
+    });
+
+    // ── 最新点标注数值
+    var lastPt = got_lastOf(series);
+    if (lastPt) {
+      var lx = x(lastPt.i), ly = y(lastPt.v);
+      // 靠右时标签往左移，避免超出画布
+      var anchorEnd = lx > W - padR - 60;
+      svg.push('<text x="' + (lx + (anchorEnd ? -6 : 6)).toFixed(1) + '" y="' +
+        (ly - 9).toFixed(1) + '" class="mt-last-label" text-anchor="' +
+        (anchorEnd ? "end" : "start") + '">' + wan(lastPt.v) + "</text>");
+    }
+
+    svg.push("</svg>");
+    return svg.join("");
+  }
+
+  /** 找出最后一个有值的点（含原始下标），供标注用 */
+  function got_lastOf(series) {
+    for (var i = series.length - 1; i >= 0; i--) {
+      if (series[i].value != null) return { i: i, v: series[i].value };
+    }
+    return null;
+  }
+
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+
   function renderEmpty() {
     kpiEl.innerHTML =
       kpiCard({ label: "汽水音乐消耗（t-2）", color: "#2563eb", value: "—", sub: "请先在「每日 TOP20 追踪」导入数据" }) +
       kpiCard({ label: "较前一天", color: "#0d9488", value: "—", sub: "暂无可对比数据" }) +
       kpiCard({ label: "当月日耗", color: "#0891b2", value: "—", sub: "当月已刷新总消耗 ÷ 已刷新天数" });
     if (deltaSlot) deltaSlot.innerHTML = renderDeltaReason({ ok: false, why: "尚无已刷新数据，导入底表后可做涨跌归因" });
+    // 无数据时清空趋势卡，避免留着上一次的旧图
+    var mtSlot = document.getElementById("monthTrendSlot");
+    if (mtSlot) mtSlot.innerHTML = "";
     lastUpdated.textContent = "—";
     ruleExample.textContent = "当天为 t，最新可查 t-2 日消耗。";
     dateSelect.value = "";
@@ -1561,6 +1857,9 @@
           : { ok: false, why: "该周期没有更早的数据可比对", curDate: currentDate }
       );
     }
+
+    // 当月消耗趋势：跟顶部那个唯一的日期控件走，切月/切日都会重画
+    renderMonthTrend();
 
     lastUpdated.textContent = "数据更新：" + (record.updatedAt || "—") + " · " + (record.source || "—");
     // 示例窗口共 180 个自然日（含起止两天）

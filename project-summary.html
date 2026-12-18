@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html data-asset-ver="b6ba903d34ad" lang="zh-CN">
+<html data-asset-ver="a4c6c98e592e" lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>汽水创意数据看板 · 数据概览</title>
-  <link rel="stylesheet" href="css/style.css?v=60">
+  <link rel="stylesheet" href="css/style.css?v=62">
   <!-- 权限门关闭（2026-12-10）：必须内联，不能只靠 js 文件。
        访问者的浏览器可能还缓存着旧的 access-gate.js（里面会加 access-checking
        把整页 hidden），只改 js 内容对他无效。这段内联脚本在外部脚本之前执行，
@@ -259,6 +259,9 @@
 
           <section class="module-slot" id="periodExtraSlot" hidden></section>
 
+          <!-- 当月消耗趋势：本月每日消耗折线图 + 关键统计 -->
+          <section class="module-slot" id="monthTrendSlot"></section>
+
           <!-- 与昨日消耗涨跌原因 -->
           <section class="module-slot" id="deltaReasonSlot"></section>
 
@@ -366,6 +369,6 @@
   <script src="js/auto-publish.js?v=14"></script>
   <script src="js/date-picker.js?v=14"></script>
   <script src="js/group-recalc.js?v=3"></script>
-  <script src="js/overview.js?v=44"></script>
+  <script src="js/overview.js?v=48"></script>
 </body>
 </html>
