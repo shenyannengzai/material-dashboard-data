@@ -755,74 +755,146 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .chart-meta { text-align: right; font-size: 12px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
 .chart-meta strong { color: var(--text); font-weight: 650; }
 
-/* ---------- 当月消耗趋势（2026-12-18 新增） ---------- */
-/* 折线图用 viewBox 固定坐标系 + width:100%，靠浏览器等比缩放适配各种宽度，
-   不必监听 resize 重算路径。preserveAspectRatio="none" 会让线宽跟着横向拉伸，
-   所以 stroke-width 用 vector-effect 固定住，避免宽屏上线条被拉粗。 */
-.mt-svg { width: 100%; height: 220px; display: block; overflow: visible; }
-.mt-svg .mt-grid { stroke: var(--border); stroke-width: 1; }
+/* ---------- 消耗趋势卡（2026-12-18 新增，同日二次改版） ----------
+   出图时按容器实际像素宽出，1 个 SVG 单位 = 1 个 CSS 像素，
+   所以不用 vector-effect 也不需要 preserveAspectRatio 拉伸：
+   圆是正圆、文字不被压扁、曲线控制点不变形。
+   容器宽度变化由 JS 的 ResizeObserver 触发重绘。 */
+/* 图表区单独收紧内边距：原来 card-body 是 20px 22px，那是给底部统计条留的，
+   统计条去掉后上下的 20px 会显空，改成上下 14px。 */
+.mt-body { padding-top: 14px; padding-bottom: 14px; }
+.mt-chart { position: relative; }
+.mt-svg { display: block; width: 100%; height: auto; overflow: visible; }
+
+.mt-svg .mt-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+.mt-svg .mt-grid-base { stroke: var(--border-strong); }
 .mt-svg .mt-axis-y,
 .mt-svg .mt-axis-x {
   font-size: 11px;
   fill: var(--muted);
   font-variant-numeric: tabular-nums;
+  font-weight: 500;
 }
+.mt-svg .mt-axis-x-focus { fill: var(--primary); font-weight: 700; }
+.mt-svg .mt-axis-note { font-size: 10px; fill: var(--muted); opacity: .8; }
+
+/* 曲线：主色实线 + 面积渐变，端点圆头 */
+/* 直折线（2026-12-18）：linejoin 用 miter 让拐角是实心尖角，
+   原来 round 会把每个数据点磨圆，看着像曲线回潮。 */
 .mt-svg .mt-line {
   fill: none;
   stroke: var(--primary);
-  stroke-width: 2;
-  stroke-linejoin: round;
+  stroke-width: 2.2;
+  stroke-linejoin: miter;
+  stroke-miterlimit: 8;
   stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
+  animation: mt-draw 900ms cubic-bezier(.22, .61, .36, 1) both;
 }
+@keyframes mt-draw {
+  from { stroke-dasharray: 1; stroke-dashoffset: 1; opacity: .35; }
+  to   { stroke-dasharray: 1; stroke-dashoffset: 0; opacity: 1; }
+}
+.mt-svg .mt-area { animation: mt-fade 620ms ease-out 180ms both; }
+@keyframes mt-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* 均值参考线：虚线 + 右端小标签 */
+.mt-svg .mt-avg {
+  stroke: var(--teal);
+  stroke-width: 1.2;
+  stroke-dasharray: 5 4;
+  opacity: .55;
+}
+.mt-svg .mt-avg-label { font-size: 10.5px; fill: var(--teal); opacity: .85; font-weight: 600; }
+
+/* 焦点日竖线 */
 .mt-svg .mt-focus {
-  stroke: var(--primary);
+  stroke: var(--text-soft);
   stroke-width: 1;
-  stroke-dasharray: 4 4;
-  opacity: .45;
-  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 3 4;
+  opacity: .38;
 }
-.mt-svg .mt-dot { cursor: pointer; }
-.mt-svg .mt-dot:hover { r: 5; }
-.mt-svg .mt-dot-focus { stroke: var(--surface); stroke-width: 2; }
+
+/* 数据点：白圈托住彩色圆心，视觉上更干净 */
+.mt-svg .mt-dot {
+  fill: var(--primary);
+  stroke: var(--surface);
+  stroke-width: 1.8;
+  transition: r 140ms ease;
+}
+.mt-svg .mt-dot-focus { fill: var(--teal); stroke-width: 2.2; }
 .mt-svg .mt-last-label {
   font-size: 11.5px;
-  font-weight: 650;
-  fill: var(--teal);
+  font-weight: 700;
+  fill: var(--primary);
   font-variant-numeric: tabular-nums;
 }
 
-/* 统计条：合计 / 日均 / 最高 / 最低 / 环比，横向排列并自动换行 */
-.mt-stats {
+/* 悬停十字线 + 跟随点（JS 控制 opacity） */
+.mt-svg .mt-cross {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+  pointer-events: none;
+  transition: opacity 100ms ease;
+}
+.mt-svg .mt-hover-dot {
+  fill: var(--primary);
+  stroke: var(--surface);
+  stroke-width: 2.2;
+  pointer-events: none;
+  transition: opacity 100ms ease;
+}
+.mt-svg { cursor: crosshair; }
+
+/* 悬停气泡：纯 HTML，不占 SVG 坐标系，圆角与阴影用 CSS 就够 */
+.mt-tip {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px 28px;
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
-.mt-stat { display: flex; flex-direction: column; gap: 3px; min-width: 96px; }
-.mt-stat-label { font-size: 12px; color: var(--muted); }
-.mt-stat-value {
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -.01em;
-  font-variant-numeric: tabular-nums;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 10px;
+  background: rgba(22, 35, 59, .93);
+  color: #fff;
+  border-radius: 8px;
+  box-shadow: 0 8px 22px rgba(16, 24, 40, .22);
+  font-size: 11.5px;
+  line-height: 1.45;
   white-space: nowrap;
+  transition: left 70ms linear, top 70ms linear;
 }
-.mt-stat-sub { font-size: 11.5px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
-.mt-stat-value.ov-up, .mt-stat-sub.ov-up { color: var(--danger); }
-.mt-stat-value.ov-down, .mt-stat-sub.ov-down { color: #15803d; }
-.mt-stat-value.ov-flat, .mt-stat-sub.ov-flat { color: var(--text-soft); }
-/* 无上月可比时的占位：压低对比度，避免被误读成真实数值 */
-.mt-stat-na .mt-stat-value { color: var(--muted); font-weight: 600; }
-.mt-stat-na .mt-stat-sub { color: var(--muted); }
+.mt-tip[hidden] { display: none; }
+.mt-tip-k { font-weight: 700; font-size: 12px; }
+.mt-tip-v { font-variant-numeric: tabular-nums; font-weight: 650; }
+.mt-tip-s { color: rgba(255, 255, 255, .68); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+
+/* 图例：右上角小圆点/线型说明 */
+.mt-legend { display: flex; gap: 14px; flex-wrap: wrap; }
+.mt-lg { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+.mt-lg i { display: inline-block; }
+.mt-lg-dot { width: 9px; height: 9px; border-radius: 50%; }
+.mt-lg-cur { background: var(--primary); }
+.mt-lg-soft { background: #a7c0fb; }
+.mt-lg-line { width: 15px; height: 2.5px; border-radius: 2px; background: var(--primary); }
+.mt-lg-dash {
+  width: 15px; height: 0;
+  border-top: 1.5px dashed var(--teal);
+  opacity: .7;
+}
+
+/* 统计条已按需求移除（2026-12-18）：趋势卡只留图表，不要底部五行数字。
+   这里不要留空壳样式 —— 留着会让后来的人以为还在用。 */
+
+@media (prefers-reduced-motion: reduce) {
+  .mt-svg .mt-line, .mt-svg .mt-area { animation: none; }
+}
 
 @media (max-width: 720px) {
-  .mt-svg { height: 180px; }
-  .mt-stats { gap: 10px 18px; }
-  .mt-stat { min-width: 78px; }
-  .mt-stat-value { font-size: 15px; }
+  .mt-legend { display: none; }
 }
 
 /* ---------- 每日数据概览 ---------- */

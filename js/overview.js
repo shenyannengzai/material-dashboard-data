@@ -1443,297 +1443,495 @@
   }
 
   /* ------------------------------------------------------------------
-   * 当月消耗趋势（2026-12-18 新增）
+   * 消耗趋势卡（2026-12-18 新增，同日二次改版）
    *
-   * 为什么是手写 SVG 而不是图表库：与 pie-chart.js 同一取舍 —— 看板要求
+   * 两种形态跟着顶部日期控件的粒度走：
+   *   按日 → 近 7 天消耗趋势（面积曲线，锚定当前查看日往前推 7 个自然日）
+   *   按月 → 月消耗趋势（每个自然月的合计，柱状）
+   *
+   * 为什么手写 SVG 而不是引图表库：与 pie-chart.js 同一取舍 —— 看板要求
    * 「不依赖任何外部网络」，引 Chart.js / ECharts 要么加体积，要么走 CDN，
    * 内网或断网时直接白屏。这里只算坐标、拼字符串，零依赖。
    *
-   * 口径：横轴是「查看日期所在自然月」的每一天（1 号到月末），
-   *   纵轴是 dayTotal（当日汽水音乐消耗，t-2 口径）。
+   * 为什么按容器实际像素宽出图、而不是 viewBox 缩放：
+   *   preserveAspectRatio="none" 会把圆压成椭圆、文字拉扁、控制点横向变形，
+   *   看着就是「生硬」的来源。现在 1 个 SVG 单位 = 1 个 CSS 像素，
+   *   圆是正圆、字号是设计值。容器宽度变化用 ResizeObserver 兜。
+   *
+   * 曲线用「保单调三次插值」（Fritsch–Carlson）而不是普通 Catmull-Rom：
+   *   Catmull-Rom 在局部极值附近会过冲 —— 实测 12/10=117.34、12/11=102.72
+   *   是单调下降的，但普通平滑会在两点之间拱出一个 152 万的假峰值。
+   *   看板上的峰会被当成真实业务波动去解读，这种「好看但撒谎」不能留。
+   *   Fritsch–Carlson 保证每段单调，曲线再顺也不会越过两端实际值。
+   *
+   * 口径：纵轴是 dayTotal（汽水音乐消耗，t-2 口径）。
    *   某天还没刷新就留空 —— 折线在该点断开，不画成 0，
    *   否则「平台没回传」会被误读成「当天消耗归零」。
-   *
-   * 交互：鼠标悬停某点显示该日数值；焦点日（当前查看的日期）高亮。
    * ------------------------------------------------------------------ */
 
-  var TREND_COLOR = "#2563eb";
-  var TREND_COLOR_LAST = "#0d9488";
+  var TREND_C1 = "#2563eb";        // 主色：近 7 天曲线 / 焦点月
+  var TREND_C1_SOFT = "#a7c0fb";   // 非焦点月
+  var TREND_H = 232;               // 两种形态同高，切粒度时卡片不会跳
+  var trendUid = 0;                // 渐变 id 递增，避免反复重绘后 id 撞车
+  var TREND_META = null;           // 最近一次出图的坐标信息，供悬停定位复用
+  var trendRoTimer = null, trendRoW = -1;
 
-  /** 取某月每天的数据：[{ day, date, value }]，value 为 null 表示尚未刷新 */
-  function monthSeries(ym) {
-    var dates = window.Store ? window.Store.getDates() : [];
-    var valueByDate = {};
-    dates.forEach(function (d) {
-      var v = dayTotalOf(d);
-      valueByDate[String(d)] = (v == null ? null : v);
-    });
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function r1(n) { return Math.round(n * 10) / 10; }
+  function fmtWan(v) { return (Number(v) / 10000).toFixed(0) + "万"; }
 
-    var parts = String(ym).split("-");
-    var year = Number(parts[0]), mon = Number(parts[1]);
-    if (!year || !mon) return [];
-    // 该月天数：下个月 0 号 = 本月最后一天
-    var daysInMonth = new Date(year, mon, 0).getDate();
+  /**
+   * 轴刻度取整数档（1 / 2 / 2.5 / 5 × 10^n），返回从小到大的一组刻度值。
+   *
+   * 为什么不用 min/max 直接三等分：会得出 61万 / 97万 / 133万 / 169万 这种
+   * 读起来费劲的数；取整后是 50万 / 100万 / 150万，一眼能对上。
+   *
+   * 为什么不是「取一个步长就完事」：第一版按 span/3 取步长，日耗 81~155 万
+   * 会被推到 50万~200万 五档，数据全挤在中间、上下各空一大片。这里改成
+   * 枚举候选步长，在「刻度不超过 6 条」的前提下挑覆盖范围最紧的那组，
+   * 同样的数据会得到 50万~175万，纵向利用率明显更高。
+   */
+  function niceTicks(lo, hi, maxCount) {
+    var cap = maxCount || 6;
+    if (!(hi > lo)) hi = lo + (Math.abs(lo) * 0.2 || 1);
+    var ladder = [1, 2, 2.5, 5, 10];
+
+    // 候选步长按「能塞进几条好看刻度」挑，不要求首尾刻度必须包住数据。
+    // 为什么：数据落在 72~183 万时，包含式取整只能得到 50~200 万（8 档砍到 4 档），
+    // 上下各空一大片；而允许刻度只是「区间内的参考线」，就能得到 75/100/125/150/175
+    // 五条整齐刻度，数据几乎占满绘图区。
+    // 代价：最上和最下不一定是刻度值 —— 折线图无所谓，柱状图仍按包含式取（见下）。
+    var best = null;
+    for (var e = -2; e <= 9; e++) {
+      var mag = Math.pow(10, e);
+      for (var k = 0; k < ladder.length; k++) {
+        var step = ladder[k] * mag;
+        if (!(step > 0)) continue;
+        var first = Math.ceil(lo / step - 1e-9) * step;
+        var last = Math.floor(hi / step + 1e-9) * step;
+        var cnt = Math.round((last - first) / step) + 1;
+        if (cnt < 3 || cnt > cap) continue;
+        var score = (last - first) / (hi - lo); // 越小 = 刻度越贴合数据 = 越好
+        if (!best || score < best.score - 1e-9) {
+          best = { step: step, first: first, cnt: cnt, score: score };
+        }
+      }
+    }
     var out = [];
-    for (var i = 1; i <= daysInMonth; i++) {
-      var ds = year + "-" + pad2(mon) + "-" + pad2(i);
+    if (best) {
+      for (var i = 0; i < best.cnt; i++) {
+        var v = best.first + best.step * i;
+        out.push(Math.abs(v) < best.step * 1e-6 ? 0 : v);
+      }
+      return out;
+    }
+    // 兜底：没有合适步长就三等分
+    for (var j = 0; j <= 3; j++) out.push(lo + (hi - lo) * j / 3);
+    return out;
+  }
+
+  /** 以 endDate 结尾的 n 个自然日；value 为 null 表示该日还没刷新 */
+  function recentSeries(endDate, n) {
+    var out = [];
+    for (var i = n - 1; i >= 0; i--) {
+      var ds = shiftDate(endDate, -i);
+      if (!ds) continue;
+      var v = dayTotalOf(ds);
       out.push({
-        day: i,
         date: ds,
-        value: Object.prototype.hasOwnProperty.call(valueByDate, ds) ? valueByDate[ds] : null
+        label: Number(ds.slice(5, 7)) + "/" + pad2(Number(ds.slice(8, 10))),
+        value: (v == null ? null : v)
       });
     }
     return out;
   }
 
-  /** 当月趋势卡：折线 + 合计/日均/最高/最低 + 同期环比 */
-  function renderMonthTrend() {
-    var slot = document.getElementById("monthTrendSlot");
-    if (!slot) return;
-
-    var anchor = (GRAIN === "day" && !isRangeAnchor(currentDate))
-      ? currentDate
-      : String(currentDate || "").split("~")[0];
-    var ym = String(anchor || "").slice(0, 7);
-    if (!ym) { slot.innerHTML = ""; return; }
-
-    var series = monthSeries(ym);
-    var got = series.filter(function (p) { return p.value != null; });
-    if (!got.length) {
-      slot.innerHTML =
-        '<div class="card"><div class="card-head"><div>' +
-        '<h2>' + ym.replace("-", " 年 ") + " 月消耗趋势</h2>" +
-        '<p>该月暂无已刷新数据</p></div></div>' +
-        '<div class="card-body"><div class="empty-state" style="padding:26px 0">' +
-        '<strong>该月还没有已刷新的消耗数据</strong>' +
-        '平台按 t-2 回传，可稍后再看。</div></div></div>';
-      return;
-    }
-
-    var vals = got.map(function (p) { return p.value; });
-    var sum = vals.reduce(function (a, b) { return a + b; }, 0);
-    var avg = sum / vals.length;
-    var maxV = Math.max.apply(null, vals);
-    var minV = Math.min.apply(null, vals);
-    var maxP = got.filter(function (p) { return p.value === maxV; })[0];
-    var minP = got.filter(function (p) { return p.value === minV; })[0];
-
-    // 同期环比：上月同一天数（比如本月已出 16 天，就取上月前 16 天）
-    var prevYm = prevMonthOf(ym);
-    var prevSeries = monthSeries(prevYm);
-    var prevGot = prevSeries.slice(0, got.length)
-      .filter(function (p) { return p.value != null; });
-    // 注意：这里累加的是 p.value 而不是 p 本身。
-    // 写成 a + b 会得到 NaN（b 是 {day,date,value} 对象），
-    // 而 NaN > 0 为假，整块环比就会被静默跳过——第一次就是这样漏的。
-    var prevSum = prevGot.length
-      ? prevGot.reduce(function (a, p) { return a + p.value; }, 0)
-      : null;
-
-    var momHtml = "";
-    if (prevSum != null && prevSum > 0) {
-      var d = sum - prevSum;
-      var rate = d / prevSum;
-      var cls = d > 0 ? "ov-up" : (d < 0 ? "ov-down" : "ov-flat");
-      var sign = d > 0 ? "+" : (d < 0 ? "−" : "");
-      var arrow = d > 0 ? "↑" : (d < 0 ? "↓" : "→");
-      momHtml =
-        '<div class="mt-stat">' +
-        '<span class="mt-stat-label">较上月同期</span>' +
-        '<span class="mt-stat-value ' + cls + '">' + sign + wan(Math.abs(d)) + '</span>' +
-        '<span class="mt-stat-sub ' + cls + '">' + arrow + " " +
-          (rate > 0 ? "+" : (rate < 0 ? "−" : "")) +
-          (Math.abs(rate) * 100).toFixed(1) + "%（上月前 " + got.length + " 天）</span>" +
-        '</div>';
-    } else {
-      // 上月完全没有数据（例如看板最早只到 2026-11，看 11 月时没有 10 月可比）。
-      // 不静默留白：留一个占位说明，否则这一列凭空消失会让人以为算错了。
-      momHtml =
-        '<div class="mt-stat mt-stat-na">' +
-        '<span class="mt-stat-label">较上月同期</span>' +
-        '<span class="mt-stat-value">—</span>' +
-        '<span class="mt-stat-sub">' + prevYm + ' 无数据可比</span>' +
-        '</div>';
-    }
-
-    var lastDay = got[got.length - 1].day;
-    var head = '<div class="card-head"><div>' +
-      '<h2>' + Number(ym.slice(0, 4)) + " 年 " + Number(ym.slice(5, 7)) + " 月消耗趋势</h2>" +
-      '<p>本月每日汽水音乐消耗（t-2 口径）· 已刷新 ' + got.length + " 天" +
-      (lastDay < series.length
-        ? "（1~" + lastDay + " 日，横轴截至最新已刷新日）"
-        : "（整月 " + series.length + " 天）") +
-      '</p></div></div>';
-
-    var stats =
-      '<div class="mt-stats">' +
-      '<div class="mt-stat"><span class="mt-stat-label">本月合计</span>' +
-        '<span class="mt-stat-value">' + wan(sum) + '</span>' +
-        '<span class="mt-stat-sub">' + window.Utils.money(sum) + '</span></div>' +
-      '<div class="mt-stat"><span class="mt-stat-label">日均</span>' +
-        '<span class="mt-stat-value">' + wan(avg) + '</span>' +
-        '<span class="mt-stat-sub">按已刷新 ' + got.length + ' 天计</span></div>' +
-      '<div class="mt-stat"><span class="mt-stat-label">最高</span>' +
-        '<span class="mt-stat-value">' + wan(maxV) + '</span>' +
-        '<span class="mt-stat-sub">' + maxP.date.slice(5).replace("-", "/") + '</span></div>' +
-      '<div class="mt-stat"><span class="mt-stat-label">最低</span>' +
-        '<span class="mt-stat-value">' + wan(minV) + '</span>' +
-        '<span class="mt-stat-sub">' + minP.date.slice(5).replace("-", "/") + '</span></div>' +
-      momHtml +
-      '</div>';
-
-    // 横轴范围：默认整月，但当月还没走完时截到「最后一个有数据的日期」。
-    //
-    // 为什么不画满整月：12-18 这天只有 1~16 号数据，画到 31 号会让折线挤在左半屏，
-    // 后半段全空，趋势细节被压扁很难读。截断后折线铺满宽度，月末自然会长满。
-    // 反过来，看历史月份时所有日期都有数据，截断结果就等于整月，不影响对比。
-    // 注意：这里的截断只改「横轴画到哪」，stats 里的合计/日均仍按有数据的天算。
-    var lastIdx = -1;
-    series.forEach(function (p, i) { if (p.value != null) lastIdx = i; });
-    var shown = lastIdx >= 0 ? series.slice(0, lastIdx + 1) : series;
-
-    slot.innerHTML = '<div class="card">' + head +
-      '<div class="card-body">' + trendSvg(shown, anchor) + stats + '</div></div>';
-  }
-
-  /** 上一个月：2026-01 -> 2025-12 */
-  function prevMonthOf(ym) {
+  /**
+   * 某月每天的序列，label 用日号（同月内不必再带月份）。
+   * 与 recentSeries 的区别：这个按「自然月的 1 号到月末」铺满，
+   * 还没刷新的日子留 null，交给绘图函数断线。
+   */
+  function monthSeries(ym) {
     var y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
-    if (!y || !m) return ym;
-    m -= 1;
-    if (m === 0) { m = 12; y -= 1; }
-    return y + "-" + pad2(m);
+    if (!y || !m) return [];
+    var dim = new Date(y, m, 0).getDate(); // 下个月 0 号 = 本月最后一天
+    var out = [];
+    for (var i = 1; i <= dim; i++) {
+      var ds = ym + "-" + pad2(i);
+      var v = dayTotalOf(ds);
+      out.push({ date: ds, day: i, label: String(i), value: (v == null ? null : v) });
+    }
+    return out;
   }
 
   /**
-   * 折线图 SVG。
-   * 关键点：
-   *   · 缺失日期（value === null）不参与连线，遇到就断线，避免画成 0；
-   *   · 每个点带 <title>，鼠标悬停即有原生提示，不额外引 tooltip 库；
-   *   · 焦点日（当前查看日期）用竖虚线 + 实心点强调；
-   *   · viewBox 用固定坐标系，宽度交给 CSS 自适应，不必监听 resize 重绘。
+   * 直折线 → SVG path：逐点用 L 连接，不做任何平滑。
+   *
+   * 2026-12-18 按要求改为直折线。之前用的是保单调三次插值（Fritsch–Carlson），
+   * 曲线虽然顺滑且不会造假峰，但视觉上「圆」了一层，读数不如折线直观 ——
+   * 折线的每个拐角都是一个真实数据点，看的人能直接对到那天。
+   *
+   * pts 为 [{ x, v }]（v 是实际数值，不是像素 y），yOf 负责把数值映射成像素。
+   * 不涉及插值斜率计算，所以任何点位都不会越出实际数值。
    */
-  function trendSvg(series, focusDate) {
-    var W = 720, H = 220;
-    var padL = 54, padR = 16, padT = 16, padB = 34;
-    var plotW = W - padL - padR;
-    var plotH = H - padT - padB;
+  function straightPath(pts, yOf) {
+    if (pts.length < 2) return "";
+    var out = "M " + r1(pts[0].x) + " " + r1(yOf(pts[0].v));
+    for (var i = 1; i < pts.length; i++) {
+      out += " L " + r1(pts[i].x) + " " + r1(yOf(pts[i].v));
+    }
+    return out;
+  }
 
+  /** 把「有值的点」切成连续段，缺数据处断开（不跨越空洞连线） */
+  function splitSegs(series) {
+    var segs = [], cur = [];
+    series.forEach(function (p, i) {
+      if (p.value == null) {
+        if (cur.length) { segs.push(cur); cur = []; }
+      } else {
+        cur.push(i);
+      }
+    });
+    if (cur.length) segs.push(cur);
+    return segs;
+  }
+
+  /** 左轴刻度 + 横向网格；最后一条（底部）画成实线当基线 */
+  function axisY(ticks, x0, x1, yFn) {
+    var last = ticks.length - 1;
+    return ticks.map(function (tv, k) {
+      var yy = r1(yFn(tv));
+      return '<line x1="' + r1(x0) + '" y1="' + yy + '" x2="' + r1(x1) +
+        '" y2="' + yy + '" class="mt-grid' + (k === last ? " mt-grid-base" : "") + '"/>' +
+        '<text x="' + r1(x0 - 10) + '" y="' + yy + '" class="mt-axis-y" ' +
+        'text-anchor="end" dominant-baseline="middle">' + fmtWan(tv) + '</text>';
+    }).join("");
+  }
+
+  /* ---------------- 按日：近 7 天面积曲线 ---------------- */
+  function dayTrendSvg(series, focusDate, W, H, opts) {
+    var o = opts || {};
+    var padL = 56, padR = 18, padT = 24, padB = 30;
+    var plotW = W - padL - padR, plotH = H - padT - padB;
     var vals = series.map(function (p) { return p.value; })
       .filter(function (v) { return v != null; });
-    if (!vals.length) return "";
+    if (!vals.length || plotW < 60) return null;
+
     var maxV = Math.max.apply(null, vals);
     var minV = Math.min.apply(null, vals);
-    // 上下各留一点余量，最高点不至于贴顶；纵向不从 0 起，
-    // 否则日耗在 80~170 万之间波动会被压成一条几乎水平的线，看不出趋势。
-    var span = maxV - minV || maxV || 1;
-    var top = maxV + span * 0.12;
-    var bottom = Math.max(0, minV - span * 0.12);
-    if (top === bottom) top = bottom + 1;
+    var spread = (maxV - minV) || maxV * 0.1 || 1;
 
-    function x(i) {
-      var n = series.length;
-      return padL + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
-    }
-    function y(v) {
-      return padT + plotH - ((v - bottom) / (top - bottom)) * plotH;
-    }
+    // 纵轴不从 0 起：日耗长期在 80~155 万之间，从 0 起会被压成一条直线，
+    // 趋势完全看不出来。刻度照实标出上下界，不构成误导。
+    // 绘图区的上下界由数据决定（只留 8% 呼吸位），刻度是画在里面的参考线，
+    // 不反过来撑大坐标系 —— 这是纵向利用率能到 90% 以上的关键。
+    var bottom = Math.max(0, minV - spread * 0.08);
+    var top = maxV + spread * 0.1;
+    if (top <= bottom) top = bottom + 1;
+    var ticks = niceTicks(bottom, top, 6);
 
+    var n = series.length;
+    var x0 = padL, x1 = W - padR;
+    var xOf = function (i) { return n <= 1 ? (x0 + x1) / 2 : x0 + (i / (n - 1)) * (x1 - x0); };
+    var yOf = function (v) { return padT + plotH - ((v - bottom) / (top - bottom)) * plotH; };
+    var baseY = r1(padT + plotH);
+
+    var uid = "mtg" + (++trendUid);
+    var avg = vals.reduce(function (a, b) { return a + b; }, 0) / vals.length;
     var svg = [];
-    svg.push('<svg class="mt-svg" viewBox="0 0 ' + W + " " + H + '" ' +
-      'preserveAspectRatio="none" role="img" ' +
-      'aria-label="当月每日消耗趋势折线图">');
 
-    // ── 横向网格线 + 左侧刻度（3 条：上/中/下）
-    var ticks = [top, (top + bottom) / 2, bottom];
-    ticks.forEach(function (tv) {
-      var yy = y(tv).toFixed(1);
-      svg.push('<line x1="' + padL + '" y1="' + yy + '" x2="' + (W - padR) +
-        '" y2="' + yy + '" class="mt-grid"/>');
-      svg.push('<text x="' + (padL - 8) + '" y="' + yy + '" class="mt-axis-y" ' +
-        'text-anchor="end" dominant-baseline="middle">' +
-        (tv / 10000).toFixed(0) + "万</text>");
-    });
+    svg.push('<svg class="mt-svg" width="' + W + '" height="' + H +
+      '" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' +
+      (o.aria || "每日消耗趋势") + '">');
+    svg.push('<defs><linearGradient id="' + uid + '" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0%" stop-color="' + TREND_C1 + '" stop-opacity="0.24"/>' +
+      '<stop offset="62%" stop-color="' + TREND_C1 + '" stop-opacity="0.06"/>' +
+      '<stop offset="100%" stop-color="' + TREND_C1 + '" stop-opacity="0"/>' +
+      '</linearGradient></defs>');
 
-    // ── 横轴刻度：每 5 天一个，太密会挤在一起
-    series.forEach(function (p, i) {
-      if (p.day % 5 !== 0 && p.day !== 1 && p.day !== series.length) return;
-      svg.push('<text x="' + x(i).toFixed(1) + '" y="' + (H - padB + 18) +
-        '" class="mt-axis-x" text-anchor="middle">' + p.day + "</text>");
-    });
+    svg.push(axisY(ticks, padL, x1, yOf));
 
-    // ── 焦点日竖虚线
+    // 均值参考线：一眼判断「今天在均值之上还是之下」
+    var ay = r1(yOf(avg));
+    svg.push('<line x1="' + r1(x0) + '" y1="' + ay + '" x2="' + r1(x1) +
+      '" y2="' + ay + '" class="mt-avg"/>');
+    svg.push('<text x="' + r1(x1) + '" y="' + (ay - 7) +
+      '" class="mt-avg-label" text-anchor="end">均值 ' + fmtWan(avg) + '</text>');
+
+    // 焦点日竖线（当前查看日期）
     var focusIdx = -1;
     series.forEach(function (p, i) { if (p.date === focusDate) focusIdx = i; });
     if (focusIdx >= 0) {
-      svg.push('<line x1="' + x(focusIdx).toFixed(1) + '" y1="' + padT +
-        '" x2="' + x(focusIdx).toFixed(1) + '" y2="' + (padT + plotH) +
-        '" class="mt-focus"/>');
+      svg.push('<line x1="' + r1(xOf(focusIdx)) + '" y1="' + padT + '" x2="' + r1(xOf(focusIdx)) +
+        '" y2="' + baseY + '" class="mt-focus"/>');
     }
 
-    // ── 折线：按「连续有值的段」分段，缺失处断开
-    var segs = [], curSeg = [];
-    series.forEach(function (p, i) {
-      if (p.value == null) {
-        if (curSeg.length) { segs.push(curSeg); curSeg = []; }
-      } else {
-        curSeg.push({ i: i, v: p.value });
-      }
-    });
-    if (curSeg.length) segs.push(curSeg);
-
-    segs.forEach(function (seg) {
-      if (seg.length === 1) {
-        // 孤立单点画不出线，用一个小圆点表示
-        svg.push('<circle cx="' + x(seg[0].i).toFixed(1) + '" cy="' +
-          y(seg[0].v).toFixed(1) + '" r="2.5" fill="' + TREND_COLOR + '"/>');
-        return;
-      }
-      var d = seg.map(function (pt, k) {
-        return (k === 0 ? "M " : "L ") + x(pt.i).toFixed(1) + " " + y(pt.v).toFixed(1);
-      }).join(" ");
-      svg.push('<path d="' + d + '" class="mt-line"/>');
-    });
-
-    // ── 数据点 + 原生 tooltip
+    var pts = [];
     series.forEach(function (p, i) {
       if (p.value == null) return;
-      var isFocus = (p.date === focusDate);
-      var isLast = (i === series.length - 1) ||
-        series.slice(i + 1).every(function (q) { return q.value == null; });
-      var r = isFocus ? 4 : (isLast ? 3.2 : 2.4);
-      var fill = isLast ? TREND_COLOR_LAST : TREND_COLOR;
-      svg.push('<circle cx="' + x(i).toFixed(1) + '" cy="' + y(p.value).toFixed(1) +
-        '" r="' + r + '" fill="' + fill + '" class="mt-dot' +
-        (isFocus ? " mt-dot-focus" : "") + '">' +
-        "<title>" + p.date + "：" + window.Utils.money(p.value) +
-        (isFocus ? "（当前查看）" : "") + "</title></circle>");
+      pts.push({ i: i, x: xOf(i), y: yOf(p.value), v: p.value, date: p.date, label: p.label });
     });
 
-    // ── 最新点标注数值
-    var lastPt = got_lastOf(series);
-    if (lastPt) {
-      var lx = x(lastPt.i), ly = y(lastPt.v);
-      // 靠右时标签往左移，避免超出画布
-      var anchorEnd = lx > W - padR - 60;
-      svg.push('<text x="' + (lx + (anchorEnd ? -6 : 6)).toFixed(1) + '" y="' +
-        (ly - 9).toFixed(1) + '" class="mt-last-label" text-anchor="' +
-        (anchorEnd ? "end" : "start") + '">' + wan(lastPt.v) + "</text>");
+    // 面积 + 折线：按连续段分别画
+    splitSegs(series).forEach(function (seg) {
+      var sp = seg.map(function (i) { return { x: xOf(i), v: series[i].value }; });
+      if (sp.length < 2) return;
+      var line = straightPath(sp, yOf);
+      if (!line) return;
+      var area = line + " L " + r1(xOf(seg[seg.length - 1])) + " " + baseY +
+        " L " + r1(xOf(seg[0])) + " " + baseY + " Z";
+      svg.push('<path d="' + area + '" fill="url(#' + uid + ')" class="mt-area"/>');
+      svg.push('<path d="' + line + '" class="mt-line" pathLength="1"/>');
+    });
+
+    // 点：普通点带白圈，焦点点放大并换色
+    pts.forEach(function (p) {
+      var isFocus = (p.date === focusDate);
+      svg.push('<circle cx="' + r1(p.x) + '" cy="' + r1(p.y) + '" r="' + (isFocus ? 4.6 : 3.1) +
+        '" class="mt-dot' + (isFocus ? " mt-dot-focus" : "") + '"/>');
+    });
+
+    // 末点数值：焦点日已由 tooltip 覆盖，不再重复标
+    var lastPt = pts[pts.length - 1];
+    if (lastPt && lastPt.date !== focusDate) {
+      var endRight = lastPt.x > x1 - 66;
+      svg.push('<text x="' + r1(lastPt.x + (endRight ? -10 : 10)) + '" y="' + r1(lastPt.y - 11) +
+        '" class="mt-last-label" text-anchor="' + (endRight ? "end" : "start") + '">' +
+        fmtWan(lastPt.v) + '</text>');
     }
 
+    // 横轴标签：点位多了就抽稀，否则整月 30 个日号会糊成一片。
+    //
+    // 规则分三步，顺序不能换：
+    //   1. 等间距取候选（每 every 个留一个）；
+    //   2. 强制保留首日、末日、焦点日 —— 焦点日被抽掉会让人怀疑图没跟着切，
+    //      首末被抽掉则看不出横轴覆盖到哪天；
+    //   3. 再做一次「最小间距」清洗：从右往左扫，凡是与右边已保留的标签
+    //      挨得比 every*0.72 更近的，一律删掉。
+    // 第 3 步是必须的：前两步各自看都合理，叠起来就会出「15,16」「29,30」
+    // 这种贴在一起的标签 —— 强保留点不会因为邻近而自动让位。
+    var every = o.labelEvery || (n > 14 ? Math.ceil(n / 8) : 1);
+    var keep = [];
+    for (var li = 0; li < n; li++) {
+      var forced = (li === 0 || li === n - 1 || series[li].date === focusDate);
+      if (forced || li % every === 0) keep.push(li);
+    }
+    var minGap = Math.max(1, every * 0.72);
+    var picked = [];
+    for (var ri = keep.length - 1; ri >= 0; ri--) {
+      var cur = keep[ri];
+      var nextKept = picked.length ? picked[picked.length - 1] : null;
+      if (nextKept != null && (nextKept - cur) < minGap) {
+        // 让位规则：焦点日 > 末日 > 其他。焦点日绝不让位。
+        if (series[cur].date === focusDate) { picked.pop(); picked.push(cur); }
+        continue;
+      }
+      picked.push(cur);
+    }
+    picked.reverse().forEach(function (i) {
+      var p = series[i];
+      svg.push('<text x="' + r1(xOf(i)) + '" y="' + (H - padB + 19) +
+        '" class="mt-axis-x' + (p.date === focusDate ? " mt-axis-x-focus" : "") +
+        '" text-anchor="middle">' + p.label + '</text>');
+    });
+
+    // 悬停：竖直十字线 + 跟随点（数值走 HTML 气泡，不占 SVG 坐标系）
+    svg.push('<line x1="0" y1="' + padT + '" x2="0" y2="' + baseY +
+      '" class="mt-cross" opacity="0"/>');
+    svg.push('<circle r="5" class="mt-hover-dot" cx="0" cy="0" opacity="0"/>');
     svg.push("</svg>");
-    return svg.join("");
+
+    return {
+      html: svg.join(""),
+      meta: {
+        mode: "day", W: W, H: H, padT: padT, plotH: plotH, points: pts,
+        total: vals.reduce(function (a, b) { return a + b; }, 0)
+      }
+    };
   }
 
-  /** 找出最后一个有值的点（含原始下标），供标注用 */
-  function got_lastOf(series) {
-    for (var i = series.length - 1; i >= 0; i--) {
-      if (series[i].value != null) return { i: i, v: series[i].value };
+  /* ---------------- 主入口 ---------------- */
+  function renderTrend() {
+    var slot = document.getElementById("monthTrendSlot");
+    if (!slot) return;
+
+    // 锚点：区间视图取区间末，其余取当前查看日期
+    var anchor = String(currentDate || "");
+    if (GRAIN === "day" && isRangeAnchor(anchor)) anchor = anchor.split("~")[1];
+    var ym = anchor.slice(0, 7);
+    if (!ym) { slot.innerHTML = ""; TREND_META = null; return; }
+
+    // 卡片实际可用宽度 = 插槽宽 - 卡片左右边框 - card-body 左右内边距
+    var W = Math.round((slot.clientWidth || 0) - 2 - 44);
+    // 面板隐藏时 clientWidth 为 0，先按 760 出图；切回来 ResizeObserver 会重画
+    if (!(W > 240)) W = 760;
+    trendRoW = Math.round(slot.clientWidth || 0);
+
+    var built, head;
+
+    if (GRAIN === "month") {
+      /* ---------- 按月：当月每日趋势（与按日同一套曲线形态） ---------- */
+      var mSeries = monthSeries(ym);
+      if (!mSeries.length) { slot.innerHTML = ""; TREND_META = null; return; }
+
+      // 当月每天都还没刷新时，别画一张空图
+      var mGot = mSeries.filter(function (p) { return p.value != null; });
+      if (!mGot.length) { slot.innerHTML = ""; TREND_META = null; return; }
+
+      var y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7));
+      var dim = mSeries.length;
+      var partial = mGot.length < dim;
+
+      // 焦点：本月内就停在当前查看日；别的月份取最后一个有数据的日子
+      var mFocus = (ym === String(currentDate || "").slice(0, 7))
+        ? currentDate
+        : mGot[mGot.length - 1].date;
+
+      // 横轴截到最后一个有数据的日子，和按日视图保持一致：
+      // 12 月只刷新到 16 号时，右边半屏留白会让曲线挤在左边看不清。
+      var mLastIdx = -1;
+      mSeries.forEach(function (p, i) { if (p.value != null) mLastIdx = i; });
+      var mShown = mLastIdx >= 0 ? mSeries.slice(0, mLastIdx + 1) : mSeries;
+
+      // 不传 labelEvery：30 个点会让 dayTrendSvg 自己按点位数决定抽稀步长
+      built = dayTrendSvg(mShown, mFocus, W, TREND_H, {
+        aria: y + " 年 " + mo + " 月每日消耗趋势"
+      });
+      if (!built) { slot.innerHTML = ""; TREND_META = null; return; }
+
+      head = '<div class="card-head"><div>' +
+        '<h2>' + y + " 年 " + mo + " 月消耗趋势</h2>" +
+        '<p>本月每日汽水音乐消耗（t-2 口径）· 已刷新 ' + mGot.length + "/" + dim + ' 天' +
+        (partial ? '（横轴截至 ' + mo + "/" + mGot[mGot.length - 1].day + '）' : '（整月）') +
+        '</p></div>' +
+        '<div class="mt-legend">' +
+        '<span class="mt-lg"><i class="mt-lg-line"></i>日消耗</span>' +
+        '<span class="mt-lg"><i class="mt-lg-dash"></i>均值线</span>' +
+        '</div></div>';
+
+    } else {
+      /* ---------- 按日：近 7 天 ---------- */
+      var series7 = recentSeries(anchor, 7);
+      if (!series7.length) { slot.innerHTML = ""; TREND_META = null; return; }
+
+      built = dayTrendSvg(series7, anchor, W, TREND_H);
+      if (!built) { slot.innerHTML = ""; TREND_META = null; return; }
+
+      var got = series7.filter(function (p) { return p.value != null; });
+      var first = series7[0], last = series7[series7.length - 1];
+      head = '<div class="card-head"><div>' +
+        '<h2>近 7 天消耗趋势</h2>' +
+        '<p>' + first.label + " ~ " + last.label + ' 每日汽水音乐消耗（t-2 口径）· ' +
+        got.length + "/" + series7.length + ' 天有数据</p></div>' +
+        '<div class="mt-legend">' +
+        '<span class="mt-lg"><i class="mt-lg-line"></i>日消耗</span>' +
+        '<span class="mt-lg"><i class="mt-lg-dash"></i>均值线</span>' +
+        '</div></div>';
     }
-    return null;
+
+    // 趋势卡只保留图表本身：底部统计条已按要求去掉（2026-12-18）
+    slot.innerHTML = '<div class="card">' + head +
+      '<div class="card-body mt-body">' +
+      '<div class="mt-chart">' + built.html +
+      '<div class="mt-tip" hidden>' +
+      '<span class="mt-tip-k"></span><span class="mt-tip-v"></span><span class="mt-tip-s"></span>' +
+      '</div></div>' +
+      '</div></div>';
+
+    TREND_META = built.meta;
+    bindTrendHover(slot);
+    watchTrendResize(slot);
   }
 
-  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  /** 悬停：吸附到最近的横坐标，移动十字线并把数值塞进 HTML 气泡 */
+  function bindTrendHover(slot) {
+    var wrap = slot.querySelector(".mt-chart");
+    if (!wrap || !TREND_META) return;
+    var svg = wrap.querySelector("svg");
+    var tip = wrap.querySelector(".mt-tip");
+    var cross = wrap.querySelector(".mt-cross");
+    var dot = wrap.querySelector(".mt-hover-dot");
+    if (!svg || !tip) return;
+    var kEl = tip.querySelector(".mt-tip-k");
+    var vEl = tip.querySelector(".mt-tip-v");
+    var sEl = tip.querySelector(".mt-tip-s");
+    var pts = TREND_META.points || [];
+    if (!pts.length) return;
+
+    function hide() {
+      tip.hidden = true;
+      if (cross) cross.setAttribute("opacity", "0");
+      if (dot) dot.setAttribute("opacity", "0");
+    }
+
+    function show(e) {
+      var rect = svg.getBoundingClientRect();
+      var scale = TREND_META.W ? (rect.width / TREND_META.W) : 1;
+      if (!(scale > 0)) scale = 1;
+      var px = (e.clientX - rect.left) / scale;
+
+      var best = 0, bd = Infinity;
+      for (var i = 0; i < pts.length; i++) {
+        var d = Math.abs(pts[i].x - px);
+        if (d < bd) { bd = d; best = i; }
+      }
+      var p = pts[best];
+
+      if (cross) {
+        cross.setAttribute("x1", r1(p.x));
+        cross.setAttribute("x2", r1(p.x));
+        cross.setAttribute("opacity", "1");
+      }
+      if (dot) {
+        if (TREND_META.mode === "bar") {
+          dot.setAttribute("opacity", "0");
+        } else {
+          dot.setAttribute("cx", r1(p.x));
+          dot.setAttribute("cy", r1(p.y));
+          dot.setAttribute("opacity", "1");
+        }
+      }
+
+      var share = TREND_META.total > 0 ? (p.v / TREND_META.total * 100) : 0;
+      if (kEl) kEl.textContent = p.label;
+      if (vEl) vEl.textContent = wan(p.v);
+      if (sEl) {
+        sEl.textContent = window.Utils.money(p.v) +
+          (TREND_META.total > 0 ? " · 占 " + share.toFixed(1) + "%" : "");
+      }
+
+      tip.hidden = false;
+      var tw = tip.offsetWidth || 120;
+      var left = p.x * scale - tw / 2;
+      left = Math.max(4, Math.min(Math.max(4, rect.width - tw - 4), left));
+      tip.style.left = Math.round(left) + "px";
+      tip.style.top = Math.max(2, Math.round(p.y * scale - (tip.offsetHeight || 56) - 12)) + "px";
+    }
+
+    svg.addEventListener("mousemove", show);
+    svg.addEventListener("mouseleave", hide);
+    svg.addEventListener("touchstart", function (e) {
+      if (e.touches && e.touches[0]) show(e.touches[0]);
+    }, { passive: true });
+    svg.addEventListener("touchend", hide);
+  }
+
+  /** 容器宽度变化时重画（切标签页、拖窗口都会触发） */
+  function watchTrendResize(slot) {
+    if (!window.ResizeObserver || slot.__mtRo) return;
+    var ro = new ResizeObserver(function (entries) {
+      var w = Math.round(entries[0].contentRect.width);
+      // 只认宽度：高度会因自己重绘而变，跟着重画会无限抖
+      if (w === trendRoW) return;
+      trendRoW = w;
+      if (!(w > 240)) return;
+      if (trendRoTimer) clearTimeout(trendRoTimer);
+      trendRoTimer = setTimeout(function () { renderTrend(); }, 140);
+    });
+    ro.observe(slot);
+    slot.__mtRo = ro;
+  }
 
   function renderEmpty() {
     kpiEl.innerHTML =
@@ -1744,6 +1942,7 @@
     // 无数据时清空趋势卡，避免留着上一次的旧图
     var mtSlot = document.getElementById("monthTrendSlot");
     if (mtSlot) mtSlot.innerHTML = "";
+    TREND_META = null;
     lastUpdated.textContent = "—";
     ruleExample.textContent = "当天为 t，最新可查 t-2 日消耗。";
     dateSelect.value = "";
@@ -1858,8 +2057,8 @@
       );
     }
 
-    // 当月消耗趋势：跟顶部那个唯一的日期控件走，切月/切日都会重画
-    renderMonthTrend();
+    // 消耗趋势：按日看近 7 天、按月看月合计，跟顶部唯一的日期控件走
+    renderTrend();
 
     lastUpdated.textContent = "数据更新：" + (record.updatedAt || "—") + " · " + (record.source || "—");
     // 示例窗口共 180 个自然日（含起止两天）
@@ -1956,12 +2155,38 @@
     return GRAIN === "month" ? "选择所在月" : "查看日期";
   }
 
+  /**
+   * 切粒度时清理区间残留。
+   *
+   * 为什么必须有这一步：按日支持「区间」（形如 "2026-12-01~2026-12-05"），
+   * 这个区间存在 input 的 data-dp-range 上。切到按月后，data 属性不会自己消失，
+   * 而 readDateValue() 又优先读它 —— 于是之后在日历里点 11 月，读到的还是
+   * 那个 12 月区间，被日期校验判为「该月内暂无数据」而丢弃，
+   * 页面就永远停在 12 月。用户看到的现象是「按月点不动」。
+   *
+   * 处理：切到月时，把区间起点归位到当月 1 号并清掉 data-dp-range；
+   * 切到日时不额外动作（区间是按日的合法形态）。
+   */
+  function normalizeRangeOnGrain(next) {
+    if (!dateSelect) return;
+    var v = String(currentDate || "");
+    if (next === "month" || !isRangeAnchor(v)) {
+      dateSelect.removeAttribute("data-dp-range");
+    }
+    if (next === "month" && isRangeAnchor(v)) {
+      // 区间 → 取起点所在月（用户点的区间大概率就在这个月里）
+      currentDate = v.split("~")[0];
+    }
+  }
+
   function setGrain(g, opts) {
     var next = (g === "month") ? "month" : "day";
     if (next === GRAIN) return;
     GRAIN = next;
     // 同步隐藏 input 上的粒度属性，日历面板打开时会据此渲染
     if (dateSelect) dateSelect.setAttribute("data-dp-grain", GRAIN);
+    // 必须先清区间残留，再 render —— 否则 render 里读到的还是旧区间
+    normalizeRangeOnGrain(next);
     // 同步标签文案
     var lab = document.getElementById("dpDateLabel");
     if (lab) lab.textContent = grainLabelText();
@@ -1974,9 +2199,11 @@
     if (g !== "month") g = "day";
     if (g === GRAIN) return;
     GRAIN = g;
+    normalizeRangeOnGrain(g);
     var lab = document.getElementById("dpDateLabel");
     if (lab) lab.textContent = grainLabelText();
     lastPickDate = null;
+    if (window.DatePicker && window.DatePicker.syncAll) window.DatePicker.syncAll();
     render();
     var r = periodRange(currentDate, GRAIN);
     if (r && GRAIN !== "day") {
