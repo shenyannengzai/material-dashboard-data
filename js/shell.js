@@ -37,7 +37,13 @@
       var saved = localStorage.getItem(SC_KEY);
       if (saved) return saved;
     } catch (e) {}
-    return "BTK6CYLEX7";
+    // ⚠️ 2026-12-21：这里原来 return "BTK6CYLEX7"，是个**早已作废**的码，
+    //    实测拿它访问返回 403「链接不完整」。一旦用户的 localStorage 被清、
+    //    又是直接打开裸域名（没带 sharecode），复制出去的链接就是打不开的死链，
+    //    现象和「复制了啥都没有」一模一样。
+    //    现在不再编造假码：拿不到就返回空串，由调用方原样拼接 —— 至少链接里
+    //    不含错误参数，用户能自己补；同时复制的仍是当前真实域名和页面。
+    return "";
   }
 
   function currentFromUrl() {
@@ -231,29 +237,109 @@
   }
 
   // 外壳顶栏的分享按钮：复制「外壳 + 当前功能」，而不是 iframe 内的独立页
+  //
+  // ⚠️ 2026-12-21 修：原来这段代码有两个致命问题，导致用户点「分享链接」
+  //    看到"已复制"、实际剪贴板却是空的（用户原话「复制了啥都没有」）：
+  //
+  //    1) 失败也报成功：
+  //       navigator.clipboard.writeText(link).then(done, function(){ done(); });
+  //       reject 分支同样调 done()，而 done() 会把按钮改成「已复制」。
+  //       Clipboard API 在非安全上下文、无用户手势、权限被拒、
+  //       或 Safari/微信内置浏览器里都会 reject —— 用户完全不知道没复制上。
+  //
+  //    2) 提示永远不出现：
+  //       done() 里先判断 window.Toast，但本项目**根本没有 Toast 模块**
+  //       （全站搜不到 window.Toast 的定义），所以只剩改按钮文字这一条路，
+  //       而按钮文字 1.6 秒后也不复原，看不出真假。
+  //
+  //    现在的策略：先试同步的 execCommand（最兼容，且能拿到真实返回值），
+  //    失败再试异步 Clipboard API，两个都不行就**如实告知并弹出链接**
+  //    让用户手动复制 —— 宁可说清失败，也不假装成功。
   function bindShellShare() {
     var btn = document.querySelector('[data-copy-share]');
     if (!btn) return;
+
+    function flash(text) {
+      if (!btn.dataset.originHtml) btn.dataset.originHtml = btn.innerHTML;
+      var icon = btn.querySelector("svg");
+      btn.innerHTML = (icon ? icon.outerHTML + " " : "") + text;
+      clearTimeout(btn.__wbFlashTimer);
+      btn.__wbFlashTimer = setTimeout(function () {
+        btn.innerHTML = btn.dataset.originHtml;
+      }, 2600);
+    }
+
+    // 同步复制：返回 true/false，结果可信
+    function copySync(text) {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "0";
+        ta.style.left = "0";
+        ta.style.opacity = "0";
+        ta.style.pointerEvents = "none";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try { ta.setSelectionRange(0, ta.value.length); } catch (e) {}
+        var ok = false;
+        try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+        document.body.removeChild(ta);
+        return ok;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    // 兜底：把链接摊开给用户手动复制
+    function showManual(link) {
+      try {
+        window.prompt("自动复制被浏览器拦下了，请按 ⌘C 复制下面的链接：", link);
+      } catch (e) {
+        alert("自动复制失败，请手动复制：\n" + link);
+      }
+      flash("请手动复制");
+    }
+
     btn.addEventListener("click", function (e) {
       e.preventDefault();
       e.stopImmediatePropagation();
       var m = String(window.location.pathname || "").match(/\/([^\/?#]+\.html)$/i);
       var base = window.location.origin + (m ? m[0].replace(m[1], "") : "/");
-      var link = base + "index.html?page=" + encodeURIComponent(activePage) +
-        "&sharecode=" + encodeURIComponent(shareCode());
-      var done = function () {
-        if (window.Toast && window.Toast.show) window.Toast.show("已复制当前功能链接，粘贴到飞书即可分享");
-        else btn.textContent = "已复制";
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(link).then(done, function () { done(); });
-      } else {
-        var ta = document.createElement("textarea");
-        ta.value = link; document.body.appendChild(ta); ta.select();
-        try { document.execCommand("copy"); } catch (err) {}
-        document.body.removeChild(ta);
-        done();
+      var sc = shareCode();
+      var link = base + "index.html?page=" + encodeURIComponent(activePage || "");
+      // 只有真拿到访问码才拼进去，避免生成 "...&sharecode=" 这种残缺链接
+      if (sc) link += "&sharecode=" + encodeURIComponent(sc);
+
+      // 拿不到访问码时明确提醒：这样的链接打不开（服务端会返回 403）
+      if (!sc) {
+        try {
+          window.prompt("当前页面没有访问码，复制出的链接可能打不开。\n"
+            + "建议从带 sharecode 的完整分享链接进入后再复制。\n\n"
+            + "当前可用链接：", link);
+        } catch (e) {}
+        flash("缺访问码");
+        return;
       }
+
+      // ① 同步方式优先：返回值可信，失败能立刻知道
+      if (copySync(link)) {
+        flash("已复制");
+        return;
+      }
+      // ② 退到异步 Clipboard API
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link).then(function () {
+          flash("已复制");
+        }, function () {
+          showManual(link);          // ← 关键：reject 不再假装成功
+        });
+        return;
+      }
+      // ③ 两种都不行
+      showManual(link);
     }, true);
   }
 

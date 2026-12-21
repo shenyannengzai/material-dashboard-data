@@ -7,8 +7,15 @@
  *   3) 提供「复制分享链接」入口，让用户拿到可直接转发的完整链接
  */
 (function () {
-  // 发布链接的默认分享码；当 URL 与本地缓存都没有时使用，保证站内跳转不中断
-  var DEFAULT_SHARE_CODE = "BTK6CYLEX7";
+  // 发布链接的默认分享码；当 URL 与本地缓存都没有时使用。
+  //
+  // ⚠️ 2026-12-21：原来这里写死 "BTK6CYLEX7"，但**该码早已作废**，
+  //    实测用它访问返回 403「链接不完整」。结果是：用户清过缓存、
+  //    或直接打开裸域名后点「分享链接」，复制出去的就是死链 ——
+  //    现象正是「复制了啥都没有」。
+  //    改成空串后，拼接逻辑会跳过 sharecode 参数（见 appendCode / fullLink），
+  //    不会再生成带错误码的链接，也不会把站内跳转带歪。
+  var DEFAULT_SHARE_CODE = "";
   var STORAGE_KEY = "wb_dashboard_sharecode_v1";
   // 分享链接的域名来源（2026-12-10 改）：
   //
@@ -59,6 +66,8 @@
     if (!url) return url;
     // 只处理站内相对链接，外部链接 / 锚点 / JS 不动
     if (/^(https?:|mailto:|tel:|javascript:|#|\/\/)/i.test(url)) return url;
+    // 没有有效访问码时不要硬拼，否则会生成 "?sharecode=" 这种残缺参数
+    if (!shareCode) return url;
     var sep = url.indexOf("?") >= 0 ? "&" : "?";
     return url + sep + "sharecode=" + encodeURIComponent(shareCode);
   }
@@ -197,7 +206,10 @@
      * 版本一变链接就变，浏览器视为新 URL，必然重新拉取。
      * 这样「复制分享链接」出去的永远是当前这一版的地址，不需要教人清缓存。 */
     var ver = readAssetVersion();
-    var tail = publicOnly ? "" : "?sharecode=" + encodeURIComponent(shareCode);
+    // 没访问码就不拼 sharecode（留空比拼个错码强，错码会直接 403）
+    var tail = (publicOnly || !shareCode)
+      ? ""
+      : "?sharecode=" + encodeURIComponent(shareCode);
     if (ver) tail += (tail ? "&" : "?") + "av=" + encodeURIComponent(ver);
     return publicOrigin() + "/" + name + tail;
   }
